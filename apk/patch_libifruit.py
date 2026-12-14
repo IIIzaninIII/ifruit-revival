@@ -1,12 +1,11 @@
-"""Patch libifruit.so for Android 17 (Scudo) compatibility.
+"""Patch libifruit.so for Chop Revival.
 
-Login-screen crash: Scudo "invalid chunk state" while addSubview runs
-(removeFromSuperview / Release / destroy on a view whose heap chunk is already
-freed). Old allocators ignored the second free; Scudo aborts.
+1) Android 17 Scudo: Release (0x2085a8) never reports "hit zero", so callers
+   skip destroy and avoid the login-screen double-free abort.
 
-Patch: make the intrusive Release at 0x2085a0 never report "hit zero"
-(cset eq → mov wzr). Callers then skip the destructor. Views leak, which is
-acceptable for this short-lived companion app and avoids the double-free.
+2) Kill switch: after reading appconfig key "kill_switch", the app compares
+   to 1 and shows the Dec 2022 sunset dialog. Replace the conditional branch
+   with an unconditional jump past that UI so login can proceed.
 
 Usage: python apk/patch_libifruit.py <path-to-libifruit.so>
 """
@@ -14,28 +13,32 @@ from __future__ import print_function
 import struct
 import sys
 
-# Release (vtable+0x18): after subs x9, x8, #1 the original does
-#   cset w8, eq     ; w8 = 1 if old refcount was 1
-# Replace with:
-#   mov w8, wzr     ; never request destroy
-RELEASE_CSET = 0x2085A8
-ORIG = 0x1A9F17E8  # cset w8, eq
-NEW = 0x2A1F03E8   # mov w8, wzr
+PATCHES = [
+    # Release: cset w8, eq → mov w8, wzr
+    (0x2085A8, 0x1A9F17E8, 0x2A1F03E8, "Release never-destroy"),
+    # kill_switch: b.ne 0x2b9c80 → b 0x2b9c80 (always skip sunset UI)
+    # at 0x2b9a48, imm = (0x2b9c80 - 0x2b9a48) / 4 = 0x8e
+    (0x2B9A48, 0x540011C1, 0x1400008E, "skip kill_switch UI"),
+]
 
 
 def patch(path):
     with open(path, "rb") as f:
         data = bytearray(f.read())
-    got = struct.unpack_from("<I", data, RELEASE_CSET)[0]
-    if got == NEW:
-        print("already patched:", path)
-        return True
-    if got != ORIG:
-        sys.exit("unexpected word at %#x: got %#x want %#x" % (RELEASE_CSET, got, ORIG))
-    struct.pack_into("<I", data, RELEASE_CSET, NEW)
-    with open(path, "wb") as f:
-        f.write(data)
-    print("patched Release at %#x (never destroy) in %s" % (RELEASE_CSET, path))
+    changed = 0
+    for off, orig, new, name in PATCHES:
+        got = struct.unpack_from("<I", data, off)[0]
+        if got == new:
+            print("already patched %s at %#x" % (name, off))
+            continue
+        if got != orig:
+            sys.exit("unexpected word at %#x (%s): got %#x want %#x" % (off, name, got, orig))
+        struct.pack_into("<I", data, off, new)
+        print("patched %s at %#x" % (name, off))
+        changed += 1
+    if changed:
+        with open(path, "wb") as f:
+            f.write(data)
     return True
 
 
