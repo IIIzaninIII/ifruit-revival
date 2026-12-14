@@ -1,4 +1,4 @@
-"""Build the patched iFruit APK for Chop Revival (option A in docs/apk-analysis.md).
+"""Build the patched iFruit APK for iFruit Revival (option A in docs/apk-analysis.md).
 
 Inputs (in binaries/, never committed):
   ifruit-1-11-44-3-google.apk            original 1.11.44.3 APK
@@ -6,7 +6,7 @@ Inputs (in binaries/, never committed):
   patch.143.com.rockstargames.ifruit.obb 192-byte placeholder patch OBB
 
 Outputs (in binaries/out/):
-  ifruit-chop-revival.apk                patched, zipaligned, signed with our own key
+  ifruit-revival.apk                patched, zipaligned, signed with our own key
   main.145.com.rockstargames.ifruit.obb  copy of main.98 under the name 1.11.44.3 expects
   patch.145.com.rockstargames.ifruit.obb copy of the placeholder patch
 
@@ -26,7 +26,11 @@ WORK = os.path.join(BIN, "build", "ifruit")
 TOOLS = os.path.join(os.path.expanduser("~"), "tools")
 APKTOOL = os.environ.get("APKTOOL_JAR", os.path.join(TOOLS, "apktool.jar"))
 SIGNER = os.environ.get("UBER_SIGNER_JAR", os.path.join(TOOLS, "uber-apk-signer.jar"))
-KEYSTORE = os.path.join(BIN, "chop-revival.keystore")  # created on first run; keep it to allow updates
+KEYSTORE = os.path.join(BIN, "ifruit-revival.keystore")  # created on first run; keep it to allow updates
+# The key was created when the project was called Chop Revival: same file (renamed), same alias and
+# password, so the phone accepts the new APK as an update.
+if not os.path.exists(KEYSTORE) and os.path.exists(os.path.join(BIN, "chop-revival.keystore")):
+    os.rename(os.path.join(BIN, "chop-revival.keystore"), KEYSTORE)
 KEY_ALIAS = "choprevival"
 KEY_PASS = "choprevival"  # local debug key only
 
@@ -37,9 +41,9 @@ MAIN_OBB_SIZE = 131418876
 PATCH_OBB = os.path.join(BIN, "patch.143.com.rockstargames.ifruit.obb")
 PATCH_OBB_SIZE = 192
 
-REDIRECT = "    invoke-static {p1}, Lcom/choprevival/Redirect;->rewrite(Ljava/lang/String;)Ljava/lang/String;\n\n    move-result-object p1\n"
-LOG_BODY = "    invoke-static {p1}, Lcom/choprevival/Redirect;->log(Ljava/lang/String;)V\n\n    return-void\n"
-LOG_BODY_STATIC = "    invoke-static {p0}, Lcom/choprevival/Redirect;->log(Ljava/lang/String;)V\n\n    return-void\n"
+REDIRECT = "    invoke-static {p1}, Lcom/ifruitrevival/Redirect;->rewrite(Ljava/lang/String;)Ljava/lang/String;\n\n    move-result-object p1\n"
+LOG_BODY = "    invoke-static {p1}, Lcom/ifruitrevival/Redirect;->log(Ljava/lang/String;)V\n\n    return-void\n"
+LOG_BODY_STATIC = "    invoke-static {p0}, Lcom/ifruitrevival/Redirect;->log(Ljava/lang/String;)V\n\n    return-void\n"
 
 # (file relative to the apktool output, exact old text, new text). Each old text must occur once.
 PATCHES = [
@@ -56,7 +60,7 @@ PATCHES = [
     ("smali/com/rockstargames/hal/andHttp.smali",
      ".method public static POST(ILjava/lang/String;Ljava/lang/String;[B)V\n    .locals 5\n",
      ".method public static POST(ILjava/lang/String;Ljava/lang/String;[B)V\n    .locals 5\n\n" + REDIRECT),
-    # 2. Turn the empty HTTP / presence log stubs into logcat output (tag ChopRevival).
+    # 2. Turn the empty HTTP / presence log stubs into logcat output (tag IFruitRevival).
     ("smali/com/rockstargames/hal/andHttp.smali",
      ".method public static log(Ljava/lang/String;)V\n    .locals 0\n\n    return-void\n",
      ".method public static log(Ljava/lang/String;)V\n    .locals 0\n\n" + LOG_BODY_STATIC),
@@ -118,10 +122,10 @@ def apply_patches():
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(text.replace(o, n))
         print("patched " + rel)
-    dst = os.path.join(WORK, "smali", "com", "choprevival")
+    dst = os.path.join(WORK, "smali", "com", "ifruitrevival")
     os.makedirs(dst, exist_ok=True)
-    shutil.copy(os.path.join(ROOT, "apk", "smali", "com", "choprevival", "Redirect.smali"), dst)
-    print("added smali/com/choprevival/Redirect.smali")
+    shutil.copy(os.path.join(ROOT, "apk", "smali", "com", "ifruitrevival", "Redirect.smali"), dst)
+    print("added smali/com/ifruitrevival/Redirect.smali")
 
     # Native: soften Release→destroy (Scudo double-free on login text fields).
     so = os.path.join(WORK, "lib", "arm64-v8a", "libifruit.so")
@@ -137,7 +141,7 @@ def ensure_keystore():
         keytool = os.path.join(java_home, "bin", "keytool")
     run([keytool, "-genkeypair", "-keystore", KEYSTORE, "-alias", KEY_ALIAS, "-keyalg", "RSA",
          "-keysize", "2048", "-validity", "10000", "-storepass", KEY_PASS, "-keypass", KEY_PASS,
-         "-dname", "CN=Chop Revival, OU=Local, O=Local, C=BR"])
+         "-dname", "CN=iFruit Revival, OU=Local, O=Local, C=BR"])
 
 
 def main():
@@ -158,7 +162,7 @@ def main():
     produced = [f for f in os.listdir(signed_dir) if f.endswith(".apk")]
     if len(produced) != 1:
         sys.exit("signer output not found in " + signed_dir)
-    final = os.path.join(OUT, "ifruit-chop-revival.apk")
+    final = os.path.join(OUT, "ifruit-revival.apk")
     shutil.copy(os.path.join(signed_dir, produced[0]), final)
     shutil.copy(MAIN_OBB, os.path.join(OUT, "main.145.com.rockstargames.ifruit.obb"))
     shutil.copy(PATCH_OBB, os.path.join(OUT, "patch.145.com.rockstargames.ifruit.obb"))

@@ -1,8 +1,8 @@
-.class public Lcom/choprevival/Redirect;
+.class public Lcom/ifruitrevival/Redirect;
 .super Ljava/lang/Object;
 .source "Redirect.smali"
 
-# Chop Revival: sends every *.rockstargames.com request to our local server.
+# iFruit Revival: sends every *.rockstargames.com request to our local server.
 # The server base URL (e.g. http://192.168.0.10:8765) is read once from
 #   /sdcard/Android/data/com.rockstargames.ifruit/files/server.txt
 # If the file is missing, URLs are left untouched.
@@ -29,7 +29,7 @@
 
     if-eqz p0, :done
 
-    const-string v0, "ChopRevival"
+    const-string v0, "IFruitRevival"
 
     invoke-static {v0, p0}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
 
@@ -40,13 +40,13 @@
 .method public static getBase()Ljava/lang/String;
     .locals 3
 
-    sget-boolean v0, Lcom/choprevival/Redirect;->loaded:Z
+    sget-boolean v0, Lcom/ifruitrevival/Redirect;->loaded:Z
 
     if-nez v0, :done
 
     const/4 v0, 0x1
 
-    sput-boolean v0, Lcom/choprevival/Redirect;->loaded:Z
+    sput-boolean v0, Lcom/ifruitrevival/Redirect;->loaded:Z
 
     :try_start_0
     invoke-static {}, Lcom/rockstargames/hal/ActivityWrapper;->getApplicationContext()Landroid/content/Context;
@@ -99,7 +99,7 @@
 
     if-eqz v0, :done
 
-    sput-object v1, Lcom/choprevival/Redirect;->base:Ljava/lang/String;
+    sput-object v1, Lcom/ifruitrevival/Redirect;->base:Ljava/lang/String;
 
     new-instance v0, Ljava/lang/StringBuilder;
 
@@ -115,12 +115,12 @@
 
     move-result-object v0
 
-    invoke-static {v0}, Lcom/choprevival/Redirect;->log(Ljava/lang/String;)V
+    invoke-static {v0}, Lcom/ifruitrevival/Redirect;->log(Ljava/lang/String;)V
     :try_end_0
     .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0
 
     :done
-    sget-object v0, Lcom/choprevival/Redirect;->base:Ljava/lang/String;
+    sget-object v0, Lcom/ifruitrevival/Redirect;->base:Ljava/lang/String;
 
     return-object v0
 
@@ -129,7 +129,7 @@
 
     const-string v0, "no server.txt in the app's external files dir; requests are not redirected"
 
-    invoke-static {v0}, Lcom/choprevival/Redirect;->log(Ljava/lang/String;)V
+    invoke-static {v0}, Lcom/ifruitrevival/Redirect;->log(Ljava/lang/String;)V
 
     goto :done
 .end method
@@ -142,7 +142,7 @@
     return-object p0
 
     :not_null
-    invoke-static {}, Lcom/choprevival/Redirect;->getBase()Ljava/lang/String;
+    invoke-static {}, Lcom/ifruitrevival/Redirect;->getBase()Ljava/lang/String;
 
     move-result-object v0
 
@@ -191,7 +191,7 @@
 
     move-result-object v2
 
-    invoke-static {v2}, Lcom/choprevival/Redirect;->log(Ljava/lang/String;)V
+    invoke-static {v2}, Lcom/ifruitrevival/Redirect;->log(Ljava/lang/String;)V
 
     return-object v1
 .end method

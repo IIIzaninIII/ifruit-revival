@@ -15,7 +15,7 @@ using System.Reflection;
 using System.Text;
 using System.Threading;
 
-namespace ChopApp
+namespace IFruitRevival
 {
     public sealed class ChopServer : IDisposable
     {

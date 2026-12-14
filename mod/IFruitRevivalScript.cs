@@ -1,4 +1,4 @@
-// ChopAppScript.cs — ScriptHookVDotNet 3 script: connects the "app" to the game.
+// IFruitRevivalScript.cs — ScriptHookVDotNet 3 script: connects the "app" to the game.
 using System;
 using System.IO;
 using System.Linq;
@@ -11,9 +11,9 @@ using GTA.UI;
 using LemonUI;
 using LemonUI.Menus;
 
-namespace ChopApp
+namespace IFruitRevival
 {
-    public class ChopAppScript : Script
+    public class IFruitRevivalScript : Script
     {
         private readonly ChopGlobals _g = new ChopGlobals();
         private readonly ChopBridge _bridge;
@@ -40,9 +40,9 @@ namespace ChopApp
         private NativeListItem<int> _collar;
         private NativeItem _info, _diag;
 
-        public ChopAppScript()
+        public IFruitRevivalScript()
         {
-            // ---- configuration (ChopApp.ini next to the .dll) ----
+            // ---- configuration (IFruitRevival.ini next to the .dll) ----
             _g.SaveGlobal = Settings.GetValue("Globals", "SaveGlobal", _g.SaveGlobal);
             _g.AppBlock = Settings.GetValue("Globals", "AppBlock", _g.AppBlock);
             _g.DogData = Settings.GetValue("Globals", "DogData", _g.DogData);
@@ -59,7 +59,7 @@ namespace ChopApp
             }
 
             _bridge = new ChopBridge(_g);
-            _statePath = Path.Combine(BaseDirectory, "ChopApp.state");
+            _statePath = Path.Combine(BaseDirectory, "IFruitRevival.state");
             _sim = ChopSim.Load(_statePath);
 
             _server = new ChopServer(_sim, _pin, GameInfoJson);
@@ -89,7 +89,7 @@ namespace ChopApp
                 {
                     _validated = true; _warned = false; _appliedRevision = -1;
                     _status = "connected";
-                    Notification.Show("~g~Chop App~s~ connected.~n~Open on your phone: ~b~" + _url + "~s~~n~PIN: ~y~" + _pin);
+                    Notification.Show("~g~iFruit Revival~s~ connected.~n~Open on your phone: ~b~" + _url + "~s~~n~PIN: ~y~" + _pin);
                 }
                 else
                 {
@@ -97,7 +97,7 @@ namespace ChopApp
                     if (!_warned)
                     {
                         _warned = true;
-                        Notification.Show("~r~Chop App:~s~ struct address does not match this game build. Open the menu (" + _menuKey + ") > Find address.");
+                        Notification.Show("~r~iFruit Revival:~s~ struct address does not match this game build. Open the menu (" + _menuKey + ") > Find address.");
                     }
                     return;
                 }
@@ -203,7 +203,7 @@ namespace ChopApp
             Settings.SetValue("Globals", "AppBlock", _g.AppBlock);
             Settings.Save();
             _validated = false; _warned = false;
-            Notification.Show("~g~Found~s~ the struct at Global_" + found + ". Saved to ChopApp.ini.");
+            Notification.Show("~g~Found~s~ the struct at Global_" + found + ". Saved to IFruitRevival.ini.");
         }
 
         private static string LanIp()

@@ -1,4 +1,4 @@
-// ChopApp External — no-ScriptHookV version. Runs outside the game and writes to GTA V's memory.
+// iFruit Revival — PC program (no ScriptHookV). Runs outside the game and writes to GTA V's memory.
 using System;
 using System.IO;
 using System.Linq;
@@ -7,7 +7,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Threading;
 
-namespace ChopApp
+namespace IFruitRevival
 {
     static class Program
     {
@@ -16,17 +16,23 @@ namespace ChopApp
 
         static int Main()
         {
-            Console.Title = "Chop App (external)";
+            Console.Title = "iFruit Revival";
             string dir = AppDomain.CurrentDomain.BaseDirectory;
-            string statePath = Path.Combine(dir, "ChopApp.state");
-            string pinPath = Path.Combine(dir, "ChopApp.pin");
+            // Files from before the rename (ChopApp.*) are taken over once, so nothing is lost.
+            foreach (var ext in new[] { ".state", ".pin", ".original" })
+            {
+                string oldPath = Path.Combine(dir, "ChopApp" + ext), newPath = Path.Combine(dir, "IFruitRevival" + ext);
+                try { if (File.Exists(oldPath) && !File.Exists(newPath)) File.Move(oldPath, newPath); } catch { }
+            }
+            string statePath = Path.Combine(dir, "IFruitRevival.state");
+            string pinPath = Path.Combine(dir, "IFruitRevival.pin");
             int port = 8765;
 
             string pin = File.Exists(pinPath) ? File.ReadAllText(pinPath).Trim() : "";
             if (pin.Length < 4) { pin = new Random().Next(1000, 9999).ToString(); File.WriteAllText(pinPath, pin); }
 
             var sim = ChopSim.Load(statePath);
-            string originalPath = Path.Combine(dir, "ChopApp.original");
+            string originalPath = Path.Combine(dir, "IFruitRevival.original");
             MemoryBridge.Raw original = null;
             try { if (File.Exists(originalPath)) original = MemoryBridge.Raw.Parse(File.ReadAllText(originalPath)); } catch { }
             bool paused = false;
@@ -60,7 +66,7 @@ namespace ChopApp
             catch (Exception e) { Log("Could not open port " + port + ": " + e.Message); }
 
             Console.WriteLine();
-            Console.WriteLine("  ChopApp external — no ScriptHookV");
+            Console.WriteLine("  iFruit Revival — no ScriptHookV");
             Console.WriteLine("  Phone app: http://" + LanIp() + ":" + port + "   (on this PC: http://127.0.0.1:" + port + ")");
             Console.WriteLine("  PIN: " + pin);
             Console.WriteLine("  Original iFruit (patched APK): server.txt = http://" + LanIp() + ":" + port + "  — log in with the PIN as password");
@@ -68,10 +74,31 @@ namespace ChopApp
             Console.WriteLine("            reset (restore the game's original values and pause) | reset default | resume | exit");
             Console.WriteLine();
 
+            // Save whenever the state changed (app sync, web edit, console), independently of the
+            // game: the write loop below can spend minutes scanning or sit paused. Also on close.
+            long savedRevision = sim.Snapshot().Revision;
+            object saveLock = new object();
+            Action saveIfChanged = () =>
+            {
+                lock (saveLock)
+                {
+                    try
+                    {
+                        var snap = sim.Snapshot();
+                        if (snap.Revision == savedRevision) return;
+                        sim.Save(statePath);
+                        savedRevision = snap.Revision;
+                    }
+                    catch (Exception e) { Log("Could not save IFruitRevival.state: " + e.Message); }
+                }
+            };
+            var saveTimer = new Timer(_ => saveIfChanged(), null, 5000, 5000);
+            Console.CancelKeyPress += (o, e) => saveIfChanged();
+            AppDomain.CurrentDomain.ProcessExit += (o, e) => saveIfChanged();
+
             bool running = true;
             var worker = new Thread(() =>
             {
-                int nextSave = 0;
                 while (running)
                 {
                     try
@@ -91,19 +118,18 @@ namespace ChopApp
                             {
                                 var cur = mem.ReadRaw();
                                 if (cur.Valid == 1 && cur.UsedApp == 1)
-                                    Log("Current values look like they were written by ChopApp already; 'reset' will use the game defaults.");
+                                    Log("Current values look like they were written by iFruit Revival already; 'reset' will use the game defaults.");
                                 else
                                 {
                                     original = cur;
                                     File.WriteAllText(originalPath, original.ToString());
-                                    Log("Original game values saved to ChopApp.original (use 'reset' to go back to them).");
+                                    Log("Original game values saved to IFruitRevival.original (use 'reset' to go back to them).");
                                 }
                             }
                         }
                         if (paused) { status = "paused (original values restored)"; Thread.Sleep(1000); continue; }
                         if (mem.Write(sim.Snapshot())) status = "connected";
                         else status = "write failed; searching again";
-                        if (Environment.TickCount > nextSave) { sim.Save(statePath); nextSave = Environment.TickCount + 30000; }
                     }
                     catch (Exception e) { Log("Error: " + e.Message); mem.Detach(); }
                     Thread.Sleep(1000);
@@ -129,7 +155,7 @@ namespace ChopApp
                     case "status": Log(status + (mem.StructAddr != 0 ? " | " + mem.Debug() : "")); break;
                     case "scan": mem.Detach(); Log("Searching again."); break;
                     case "exit": case "quit": case "q":
-                        running = false; sim.Save(statePath); server.Dispose(); mem.Dispose(); return 0;
+                        running = false; saveTimer.Dispose(); sim.Save(statePath); server.Dispose(); mem.Dispose(); return 0;
                     default: Log("Unknown command."); break;
                 }
             }

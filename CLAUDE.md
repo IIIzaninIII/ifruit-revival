@@ -1,7 +1,7 @@
-# Chop Revival — project context
+# iFruit Revival — project context
 
-Bring back the "Chop the Dog" part of the GTA iFruit app (servers shut down on 2022-12-12) for
-GTA V on PC, story mode only. Owner: Zanin (developer). The repository is in English;
+Bring back the GTA iFruit app (servers shut down on 2022-12-12), starting with "Chop the Dog", for
+GTA V on PC, story mode only. Formerly "Chop Revival" (program ChopApp). Owner: Zanin (developer). The repository is in English;
 Zanin usually chats in Brazilian Portuguese, so reply in Portuguese unless asked otherwise.
 
 ## Current state
@@ -9,10 +9,10 @@ Zanin usually chats in Brazilian Portuguese, so reply in Portuguese unless asked
 | Part | Folder | Status |
 |---|---|---|
 | Tamagotchi logic + local HTTP server | `shared/` | Done, tested (`tests/`) |
-| Companion web app (phone) | `web/index.html` | Done, embedded in both binaries |
+| Web viewer with opt-in manual edit | `web/index.html` | Done, embedded in both binaries |
 | ScriptHookVDotNet mod (F7 menu) | `mod/` | Builds; **blocked**: no ScriptHookV for Zanin's game build |
-| External program (writes to process memory) | `external/` | **Working** on Zanin's PC ("connected") |
-| Original iFruit APK talking to the local server | `apk/` + `shared/RosEmulator.cs` | Patched APK builds; **not yet tested on the phone** |
+| PC program `IFruitRevival.exe` (writes to process memory) | `external/` | **Working** on Zanin's PC ("connected") |
+| Original iFruit APK talking to the local server | `apk/` + `shared/RosEmulator.cs` | Login, Chop and save sync work on the phone |
 
 Zanin's setup: Windows, GTA V **Enhanced 1.0.1158.16** (Steam,
 `C:\Program Files (x86)\Steam\steamapps\common\Grand Theft Auto V Enhanced`), BattlEye off.
@@ -47,7 +47,7 @@ Addresses (each global = 8 bytes):
 
 **Stable signature** of the app struct (main.c, `struct<292>`): slots +0, +130, +273, +277 hold 3.
 `external/MemoryBridge.cs` scans the process's private RW memory for this signature, so it works on
-any build without an address table. It keeps the pre-ChopApp values in `ChopApp.original` for `reset`.
+any build without an address table. It keeps the game's own values in `IFruitRevival.original` for `reset`.
 
 ## Original APK (in progress; see docs/apk-analysis.md and apk/README.md)
 
@@ -83,5 +83,5 @@ In `binaries/` (not in Git): `ifruit-1-11-44-3-google.apk`, the last release (De
 ## Conventions
 - Code, comments, UI text and docs in English.
 - Never commit the APK/OBB or anything extracted from them.
-- Build: `dotnet build -c Release external/ChopAppExternal.csproj` (net48, x64); tests: `dotnet run --project tests/Tests.csproj`.
+- Build: `dotnet build -c Release external/IFruitRevival.csproj` (net48, x64); tests: `dotnet run --project tests/Tests.csproj`.
 - Story mode only; nothing that touches GTA Online.

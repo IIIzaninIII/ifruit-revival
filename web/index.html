@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#111418">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Chop — ChopApp</title>
+<title>iFruit Revival — Chop</title>
 <style>
   :root{--bg:#111418;--card:#1b2027;--line:#2a313b;--txt:#e9edf2;--mut:#8b95a3;--acc:#3fb24f;--warn:#e7a43a;--bad:#e5534b;--blue:#4a8fe7}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -74,7 +74,7 @@
 <div id="login" class="login" hidden>
   <div style="font-size:60px">🐕</div>
   <h1>Chop</h1>
-  <p class="muted">Enter the PIN shown by ChopApp on your PC.</p>
+  <p class="muted">Enter the PIN shown by iFruit Revival on your PC.</p>
   <input id="pin" inputmode="numeric" maxlength="6" autocomplete="off">
   <button class="primary" style="width:100%" onclick="login()">Sign in</button>
 </div>
@@ -138,7 +138,7 @@
         </div>
 
         <h2 style="margin-top:18px">Game values</h2>
-        <p class="muted" id="resetInfo">Puts Chop back the way he was before ChopApp and pauses the app (nothing else is written to the game).</p>
+        <p class="muted" id="resetInfo">Puts Chop back the way he was before iFruit Revival and pauses it (nothing else is written to the game).</p>
         <div class="grid" style="grid-template-columns:1fr 1fr">
           <button id="btnReset" onclick="cmd('reset','Restore the game\'s original values and pause the app?')">↩️ Restore originals</button>
           <button onclick="cmd('resetdefault','Restore the defaults of a fresh save (no app) and pause the app?')">🧹 Game defaults</button>
@@ -233,7 +233,7 @@ function render(s){
   if (g.paused) $('game').textContent = 'app paused';
   $('btnResume').hidden = !g.paused;
   $('btnReset').disabled = g.hasOriginal === false;
-  if (g.hasOriginal === false) $('resetInfo').textContent = 'Original values were not saved (the game already had ChopApp values). Use "Game defaults".';
+  if (g.hasOriginal === false) $('resetInfo').textContent = 'Original values were not saved (the game already had iFruit Revival values). Use "Game defaults".';
 
   $('tricks').innerHTML = s.tricks.slice(1).map((t,i)=>`<span class="trick ${i+1<=s.trainingLevel?'got':''}">${i+1<=s.trainingLevel?'✓':'🔒'} ${t}</span>`).join('');
   $('collarBig').style.background = collarColor(s, s.collar);

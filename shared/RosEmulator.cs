@@ -18,7 +18,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-namespace ChopApp
+namespace IFruitRevival
 {
     public sealed class RosRequest
     {
@@ -58,7 +58,11 @@ namespace ChopApp
         private readonly Func<long> _now;
 
         public const long RockstarId = 100000001;
-        public string Nickname = "ChopRevival";
+        // Also the ownerID inside every save the app writes. Saves from before the rename carry the old
+        // name ("ChopRevival"); they are handed back to the app with the current one (OwnerFix).
+        public string Nickname = "IFruitRevival";
+        private static readonly Regex OldOwner = new Regex("\"ownerID\"\\s*:\\s*\"ChopRevival\"");
+        private string OwnerFix(string json) => OldOwner.Replace(json, "\"ownerID\":\"" + Nickname + "\"");
         /// <summary>Platform reported as linked (OnlineService). Adjust after seeing what the app expects.</summary>
         public string LinkedPlatform = "pcros";
         /// <summary>How long a Presence WaitMessage long-poll is held before an empty reply.</summary>
@@ -329,13 +333,13 @@ namespace ChopApp
             }
 
             // GTA5/dog/game<platform>.json is the file the game itself would have written. The game
-            // never uploads here (ChopApp writes its memory instead), so build it from the simulation.
+            // never uploads here (IFruitRevival writes its memory instead), so build it from the simulation.
             if (isDog && IsGameDogFile(rel))
                 return new RosResponse { ContentType = "application/json", Body = Encoding.UTF8.GetBytes(GameDogJson()) };
 
             if (!File.Exists(file)) return RosResponse.Error("DoesNotExist", null, 404);
             string text;
-            lock (_lock) text = File.ReadAllText(file, Encoding.UTF8);
+            lock (_lock) text = OwnerFix(File.ReadAllText(file, Encoding.UTF8));
             if (isDog) text = PatchDog(text);
             return new RosResponse { ContentType = "application/json", Body = Encoding.UTF8.GetBytes(text) };
         }
@@ -352,7 +356,7 @@ namespace ChopApp
         }
 
         /// <summary>The game-side dog file, in the app's own wrapper and string-valued style.</summary>
-        // Where Chop lives in the game (the app reads it from the game file). ChopApp does not read
+        // Where Chop lives in the game (the app reads it from the game file). IFruitRevival does not read
         // it from the game yet, so echo the value the app last sent; 0 until then.
         private string _chopSafeHouse = "0";
 

@@ -2,8 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
     <LangVersion>latest</LangVersion>
-    <AssemblyName>ChopApp</AssemblyName>
-    <RootNamespace>ChopApp</RootNamespace>
+    <AssemblyName>IFruitRevival</AssemblyName>
+    <RootNamespace>IFruitRevival</RootNamespace>
     <PlatformTarget>x64</PlatformTarget>
     <UseWindowsForms>false</UseWindowsForms>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
@@ -20,6 +20,6 @@
   <ItemGroup>
     <Compile Include="..\shared\*.cs" />
     <EmbeddedResource Include="..\web\index.html" LogicalName="index.html" />
-    <None Include="ChopApp.ini" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="IFruitRevival.ini" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

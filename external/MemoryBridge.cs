@@ -11,7 +11,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace ChopApp
+namespace IFruitRevival
 {
     public sealed class MemoryBridge : IDisposable
     {
@@ -45,11 +45,17 @@ namespace ChopApp
         {
             if (Attached) return true;
             Detach();
+            bool stuck = false;
             foreach (var n in ProcessNames)
             {
-                var ps = Process.GetProcessesByName(n);
-                if (ps.Length == 0) continue;
-                Game = ps[0];
+                foreach (var p in Process.GetProcessesByName(n))
+                {
+                    // A game that hangs while closing stays listed (1 thread, no window) with its memory
+                    // still mapped; scanning it finds stale data and loops forever. Skip it.
+                    bool exited;
+                    try { exited = p.HasExited; } catch { exited = false; }
+                    if (exited) { stuck = true; continue; }
+                    Game = p;
                 _h = OpenProcess(PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION, false, Game.Id);
                 if (_h == IntPtr.Zero)
                 {
@@ -58,8 +64,10 @@ namespace ChopApp
                     Game = null; return false;
                 }
                 return true;
+                }
             }
-            LastError = "GTA V is not running.";
+            LastError = stuck ? "GTA V is closing but its process is stuck; end GTA5 in Task Manager, then start the game again."
+                              : "GTA V is not running.";
             return false;
         }
 

@@ -6,7 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 
-namespace ChopApp
+namespace IFruitRevival
 {
     /// <summary>Tricks that chop.c unlocks per trainingLevel (Global ...f_254.f_3).</summary>
     public static class Tricks

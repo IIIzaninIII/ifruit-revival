@@ -1,4 +1,4 @@
-using System; using System.Net; using ChopApp;
+using System; using System.Net; using IFruitRevival;
 int fails=0; void Check(bool c,string n){ Console.WriteLine((c?"PASS ":"FAIL ")+n); if(!c) fails++; }
 long t=1_000_000; var sim=new ChopSim(new ChopState{Happiness=80,Hunger=80,Cleanliness=80,Credits=100}, null, ()=>t);
 t+=450*10; var s=sim.Snapshot(); Check(Math.Abs(s.Happiness-70)<0.01, "decay -1/450s (80->70) got "+s.Happiness);
@@ -33,7 +33,7 @@ Check(opaque.Contains("<Status>1</Status>") && opaque.Contains("<Ticket>"), "ros
 Check(Http("POST",B+"socialclub.asmx/GetLinkedAccountInfo","ticket="+tk).Contains("OnlineService=\"pcros\""), "ros: linked PC account");
 string C="http://127.0.0.1:18765/prod.ros.rockstargames.com/cloudservices/members/sc/100000001/GTA5/dog/gamepcros.json";
 var g0=Http("GET",C+"?ticket="+Uri.EscapeDataString(tk));
-Check(g0.StartsWith("200 ") && g0.Contains("\"ownerID\":\"ChopRevival\"") && g0.Contains("\"usedApp\":\"1\""), "ros: game dog file built from sim: "+g0);
+Check(g0.StartsWith("200 ") && g0.Contains("\"ownerID\":\"IFruitRevival\"") && g0.Contains("\"usedApp\":\"1\""), "ros: game dog file built from sim: "+g0);
 var mp="--XyZ\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"game.json\"\r\nContent-Type: application/json\r\n\r\n"+
        "{\"saveData\":{\"happiness\":\"90\",\"hunger\":70,\"cleanliness\":60,\"trainingLevel\":3,\"collar\":2,\"time_stamp\":5,\"usedApp\":0}}\r\n--XyZ--\r\n";
 Check(Http("POST",C+"?ticket=bogus",mp,"multipart/form-data; boundary=XyZ").StartsWith("401"), "ros: upload needs our ticket");
@@ -52,6 +52,7 @@ var back=Http("GET",D+"appsc.json?ticket="+Uri.EscapeDataString(tk));
 Check(back.StartsWith("200 ") && back.Contains("\"credits\":\"203\"") && back.Contains("\"hunger\":\"0\""), "ros: app file read back by its name, patched: "+back);
 string S="http://127.0.0.1:18765/prod.ros.rockstargames.com/cloud/11/cloudservices/members/sc/100000001/GTA5/ifruit/savedata.json?ticket="+Uri.EscapeDataString(tk);
 var sv=Http("GET",S); Check(sv.StartsWith("200 ") && sv.Contains("\"credits\":\"203\"") && sv.Contains("\"hunger\":\"-6\""), "ros: dog upload becomes the app's restore save (unpatched): "+sv);
+Check(sv.Contains("\"ownerID\":\"IFruitRevival\"") && !sv.Contains("ChopRevival"), "ros: save from before the rename served with the new owner");
 Check(Http("GET",C+"?ticket="+Uri.EscapeDataString(tk)).Contains("\"chopSafeHouse\":\"0\""), "ros: game file carries chopSafeHouse");
 var stj=Http("GET","http://127.0.0.1:18765/api/state?pin=4321");
 Check(stj.Contains("\"app\":{\"receivedAt\":"+t) && stj.Contains("\"credits\":\"203\"") && stj.Contains("\"hunger\":\"-6\""), "api: state carries the app's last save");

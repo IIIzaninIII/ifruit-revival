@@ -1,4 +1,4 @@
-"""Patch libifruit.so for Chop Revival.
+"""Patch libifruit.so for iFruit Revival.
 
 1) Android 17 Scudo: Release (0x2085a8) never reports "hit zero", so callers
    skip destroy and avoid the login-screen double-free abort.

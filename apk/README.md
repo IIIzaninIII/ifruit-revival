@@ -1,7 +1,7 @@
 # Patched iFruit APK (original app → local server)
 
 Option A from [docs/apk-analysis.md](../docs/apk-analysis.md): iFruit 1.11.44.3 (arm64) with the main
-OBB from 1.10.40.4, redirected to the Chop Revival server on the PC.
+OBB from 1.10.40.4, redirected to the iFruit Revival server on the PC.
 
 Nothing from the APK/OBB is committed. `build.py` patches the user's own copy in `binaries/`.
 
@@ -10,14 +10,14 @@ Nothing from the APK/OBB is committed. `build.py` patches the user's own copy in
 | File | Change |
 |---|---|
 | `com/rockstargames/hal/andHttp` | `GET`, `AsyncGET`, `HEAD`, `POST` pass the URL through `Redirect.rewrite` |
-| `com/rockstargames/hal/andHttp.log`, `PresenceConnection.pLog` | empty stubs now log to logcat (tag `ChopRevival`) |
+| `com/rockstargames/hal/andHttp.log`, `PresenceConnection.pLog` | empty stubs now log to logcat (tag `IFruitRevival`) |
 | `com/rockstargames/hal/andFile` | expected `patch.145` size 170282 → 192 (the placeholder we have) |
 | `com/rockstargames/ifruit/StartupActivity` | storage-permission result forced to "granted" |
 | `AndroidManifest.xml` | `usesCleartextTraffic`, `debuggable`, `allowNativeHeapPointerTagging=false` |
 | `lib/arm64-v8a/libifruit.so` | Release never requests destroy (Android 17 Scudo); skip Rockstar `kill_switch` sunset dialog |
-| new `com/choprevival/Redirect` ([smali](smali/com/choprevival/Redirect.smali)) | reads `server.txt`, rewrites `http(s)://X.rockstargames.com/...` → `<server>/X.rockstargames.com/...` |
+| new `com/ifruitrevival/Redirect` ([smali](smali/com/ifruitrevival/Redirect.smali)) | reads `server.txt`, rewrites `http(s)://X.rockstargames.com/...` → `<server>/X.rockstargames.com/...` |
 
-The app is re-signed with a local key (`binaries/chop-revival.keystore`, created on the first build;
+The app is re-signed with a local key (`binaries/ifruit-revival.keystore`, created on the first build;
 keep it, or later builds cannot be installed over the first one).
 
 ## Build
@@ -29,7 +29,7 @@ paths with `APKTOOL_JAR` / `UBER_SIGNER_JAR`.
 python apk/build.py
 ```
 
-Output in `binaries/out/`: `ifruit-chop-revival.apk`, `main.145…obb`, `patch.145…obb`.
+Output in `binaries/out/`: `ifruit-revival.apk`, `main.145…obb`, `patch.145…obb`.
 
 ## Install on the phone
 
@@ -41,7 +41,7 @@ signature mismatch and leaves a half-updated debug build):
 
 ```powershell
 adb uninstall com.rockstargames.ifruit
-adb install binaries/out/ifruit-chop-revival.apk
+adb install binaries/out/ifruit-revival.apk
 ```
 
 ### OBB (Android 11+)
@@ -67,7 +67,7 @@ adb shell "run-as com.rockstargames.ifruit sh -c 'echo http://192.168.15.100:876
 
 ## Use
 
-1. Start `ChopApp.exe` on the PC (port 8765; allow it through the Windows firewall on private
+1. Start `IFruitRevival.exe` on the PC (port 8765; allow it through the Windows firewall on private
    networks).
 2. Open iFruit, log in to "Social Club" with any e-mail and the **PIN** shown by the program as the
    password.
@@ -81,7 +81,7 @@ adb shell "run-as com.rockstargames.ifruit sh -c 'echo http://192.168.15.100:876
 ## Debug
 
 ```powershell
-adb logcat -s ChopRevival:I StartupActivity:I andFile:I HAL:E AndroidRuntime:E DEBUG:F
+adb logcat -s IFruitRevival:I StartupActivity:I andFile:I HAL:E AndroidRuntime:E DEBUG:F
 ```
 
 First-run checklist: `server = http://…` appears (server.txt read); `URL https://… -> http://…`

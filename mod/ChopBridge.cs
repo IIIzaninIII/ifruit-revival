@@ -17,7 +17,7 @@ using System;
 using GTA;
 using GTA.Native;
 
-namespace ChopApp
+namespace IFruitRevival
 {
     public sealed class ChopGlobals
     {
@@ -68,7 +68,7 @@ namespace ChopApp
                           && col >= 0 && col < 64
                           && (valid == 0 || valid == 1)
                           && (used == 0 || used == 1);
-                if (!ok) LastError = $"Unexpected values (h={h}, tr={tr}, col={col}, valid={valid}, used={used}). Fix the offsets in ChopApp.ini.";
+                if (!ok) LastError = $"Unexpected values (h={h}, tr={tr}, col={col}, valid={valid}, used={used}). Fix the offsets in IFruitRevival.ini.";
                 return ok;
             }
             catch (Exception e) { LastError = e.Message; return false; }
