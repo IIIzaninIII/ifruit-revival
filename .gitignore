@@ -1,0 +1,12 @@
+bin/
+obj/
+*.user
+.vs/
+# Binários da Rockstar (APK/OBB) e saídas de engenharia reversa: nunca versionar
+binaries/*
+!binaries/README.md
+*.apk
+*.obb
+*.state
+*.pin
+*.original
