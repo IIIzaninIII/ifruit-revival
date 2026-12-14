@@ -251,8 +251,20 @@ namespace ChopApp
             {
                 if (!TicketValid(ticket)) return RosResponse.Error("AuthenticationFailed", "Ticket", 401);
                 byte[] content = ExtractUpload(r);
-                lock (_lock) File.WriteAllBytes(file, content);
-                if (isDog) ApplyDog(Encoding.UTF8.GetString(content));
+                string upload = Encoding.UTF8.GetString(content);
+                lock (_lock)
+                {
+                    File.WriteAllBytes(file, content);
+                    // The app keeps no usable local save: at start-up it restores everything from
+                    // GTA5/ifruit/savedata.json. Its dog upload is a dump of that same save, newer
+                    // than the copy it put under ifruit/, so keep the restore point current.
+                    if (isDog && !IsGameDogFile(rel) && IsAppSave(upload))
+                    {
+                        string saveRel = rel.Substring(0, rel.IndexOf("/dog/", StringComparison.OrdinalIgnoreCase)) + "/ifruit/savedata.json";
+                        File.WriteAllBytes(Path.Combine(_dir, "cloud", Sanitize(saveRel)), content);
+                    }
+                }
+                if (isDog) ApplyDog(upload);
                 return RosResponse.Ok();
             }
 
@@ -268,6 +280,10 @@ namespace ChopApp
             return new RosResponse { ContentType = "application/json", Body = Encoding.UTF8.GetBytes(text) };
         }
 
+        private static bool IsAppSave(string json) =>
+            json.IndexOf("\"saveData\"", StringComparison.Ordinal) >= 0 &&
+            json.IndexOf("\"ConsoleID\"", StringComparison.Ordinal) >= 0;
+
         private static bool IsGameDogFile(string rel)
         {
             string name = rel.Substring(rel.LastIndexOf('/') + 1);
@@ -276,6 +292,10 @@ namespace ChopApp
         }
 
         /// <summary>The game-side dog file, in the app's own wrapper and string-valued style.</summary>
+        // Where Chop lives in the game (the app reads it from the game file). ChopApp does not read
+        // it from the game yet, so echo the value the app last sent; 0 until then.
+        private string _chopSafeHouse = "0";
+
         public string GameDogJson()
         {
             var s = _sim.Snapshot();
@@ -288,6 +308,7 @@ namespace ChopApp
                    "\"trainingLevel\":\"" + s.TrainingLevel.ToString(ci) + "\"," +
                    "\"collar\":\"" + s.Collar.ToString(ci) + "\"," +
                    "\"usedApp\":\"1\"," +
+                   "\"chopSafeHouse\":\"" + _chopSafeHouse + "\"," +
                    "\"time_stamp\":\"" + _now().ToString(ci) + "\"}}";
         }
 
@@ -302,6 +323,8 @@ namespace ChopApp
                 var m = Regex.Match(json, "\"" + k + "\"\\s*:\\s*\"?(-?[0-9]+(?:\\.[0-9]+)?)\"?");
                 if (m.Success) v[k] = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
             }
+            var house = Regex.Match(json, "\"chopSafeHouse\"\\s*:\\s*\"?([0-9]+)\"?");
+            if (house.Success) _chopSafeHouse = house.Groups[1].Value;
             if (v.Count == 0) { _log("dog upload had none of the known keys"); return; }
             // The app lets its meters run below 0 (e.g. "hunger":"-6" when Chop needs food) and
             // has no upper bound check; the game and ChopSim use 0..100, training 0..4.
