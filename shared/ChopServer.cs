@@ -1,7 +1,8 @@
 // ChopServer.cs — minimal HTTP server (TcpListener: no admin rights or urlacl needed).
 // Serves the companion app (embedded index.html) and the API:
 //   GET  /api/state                    -> JSON state
-//   POST /api/action/{name}?value=N    -> feed | wash | pet | fetch | walk | train | buycollar
+//   POST /api/set?happiness=&hunger=&cleanliness=&trainingLevel=&collar=&credits=
+//                                       -> manual edit (any subset of the keys)
 //   POST /api/cmd/{name}                -> host commands (reset, resetdefault, resume)
 // Every API call requires the PIN (X-Chop-Pin header or ?pin=), shown by the host.
 //   *    /<host>.rockstargames.com/...  -> RosEmulator (original iFruit app, patched APK)
@@ -27,6 +28,7 @@ namespace ChopApp
         private readonly byte[] _page;
         /// <summary>Extra host commands (e.g. reset). Returns the message, or null if unknown.</summary>
         public Func<string, string> Command;
+        public Action<string> Log;
         /// <summary>Fake Social Club endpoints for the original iFruit app (optional).</summary>
         public RosEmulator Ros;
         private const int MaxBody = 4 * 1024 * 1024;
@@ -124,14 +126,13 @@ namespace ChopApp
                         Send(stream, 200, "application/json", _sim.ToJson(_sim.Snapshot(), _gameInfo()));
                         return;
                     }
-                    if (method == "POST" && path.StartsWith("/api/action/"))
+                    if (method == "POST" && path == "/api/set")
                     {
-                        string action = WebUtility.UrlDecode(path.Substring("/api/action/".Length));
-                        int.TryParse(QueryValue(query, "value"), out int value);
-                        var r = _sim.Do(action, value);
-                        string msg = r.Message.Replace("\\", "\\\\").Replace("\"", "\\\"");
+                        string msg = ManualSet(query);
+                        bool ok = msg != null;
                         Send(stream, 200, "application/json",
-                            _sim.ToJson(_sim.Snapshot(), "\"ok\":" + (r.Ok ? "true" : "false") + ",\"message\":\"" + msg + "\"," + _gameInfo()));
+                            _sim.ToJson(_sim.Snapshot(), "\"ok\":" + (ok ? "true" : "false") + ",\"message\":\"" +
+                                        (ok ? msg : "Nothing to change.") + "\"," + _gameInfo()));
                         return;
                     }
                     if (method == "POST" && path.StartsWith("/api/cmd/") && Command != null)
@@ -147,6 +148,35 @@ namespace ChopApp
                 }
                 catch { /* connection dropped; ignore */ }
             }
+        }
+
+        /// <summary>Manual edit from the web page. Values are clamped by ChopSim.Set.</summary>
+        private string ManualSet(string query)
+        {
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var changed = new List<string>();
+            Func<string, double?> num = k =>
+            {
+                double d;
+                string v = QueryValue(query, k);
+                if (v == null || !double.TryParse(v, System.Globalization.NumberStyles.Float, ci, out d)) return null;
+                changed.Add(k);
+                return d;
+            };
+            double? h = num("happiness"), hu = num("hunger"), cl = num("cleanliness"),
+                    tl = num("trainingLevel"), co = num("collar"), cr = num("credits");
+            if (changed.Count == 0) return null;
+            _sim.Set(s =>
+            {
+                if (h.HasValue) s.Happiness = (float)h.Value;
+                if (hu.HasValue) s.Hunger = (float)hu.Value;
+                if (cl.HasValue) s.Cleanliness = (float)cl.Value;
+                if (tl.HasValue) { s.TrainingLevel = (int)tl.Value; s.TrainingProgress = 0; }
+                if (co.HasValue) s.Collar = (int)co.Value;
+                if (cr.HasValue) s.Credits = Math.Max(0, (int)cr.Value);
+            });
+            Log?.Invoke("manual edit from the web page: " + string.Join(", ", changed));
+            return "Saved: " + string.Join(", ", changed) + ".";
         }
 
         private static string QueryValue(string query, string key)

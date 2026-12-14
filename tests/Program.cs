@@ -70,5 +70,10 @@ var tos=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/g
 Check(tos.StartsWith("200 ") && tos.Contains("<tos>"), "ros: legal tos_pt served");
 Check(System.IO.File.ReadAllText(System.IO.Path.Combine(rosDir,"ros-log.txt")).Contains("password=***"), "ros: password redacted in log");
 Check(Http("GET","http://127.0.0.1:18765/api/state").StartsWith("401"), "api still needs PIN");
+Check(Http("POST","http://127.0.0.1:18765/api/set?happiness=12").StartsWith("401"), "api: manual edit needs PIN");
+var ed=Http("POST","http://127.0.0.1:18765/api/set?pin=4321&happiness=12&credits=-5&trainingLevel=7&collar=3");
+var es=sim2.Snapshot(); Check(ed.Contains("\"ok\":true") && Math.Abs(es.Happiness-12)<0.01 && es.Credits==0 && es.TrainingLevel==4 && es.Collar==3, "api: manual edit applied and clamped: "+ed);
+Check(Http("POST","http://127.0.0.1:18765/api/set?pin=4321").Contains("\"ok\":false"), "api: empty edit rejected");
+Check(Http("POST","http://127.0.0.1:18765/api/action/feed?pin=4321").StartsWith("404"), "api: minigame actions removed");
 Console.WriteLine(fails==0?"CORE OK":"CORE FAILS "+fails);
 srv.Dispose(); return fails;

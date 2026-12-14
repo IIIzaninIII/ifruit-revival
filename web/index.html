@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#111418">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Chop — iFruit</title>
+<title>Chop — ChopApp</title>
 <style>
   :root{--bg:#111418;--card:#1b2027;--line:#2a313b;--txt:#e9edf2;--mut:#8b95a3;--acc:#3fb24f;--warn:#e7a43a;--bad:#e5534b;--blue:#4a8fe7}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -44,9 +44,17 @@
   #toast.bad{background:#4a2321}
   .login{max-width:320px;margin:15vh auto;text-align:center}
   input{font:inherit;width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0c0f13;color:var(--txt);text-align:center;font-size:24px;letter-spacing:.3em;margin:12px 0}
-  #walk{position:fixed;inset:0;background:#16301b;display:none;z-index:4;touch-action:none}
-  #walk canvas{width:100%;height:100%;display:block}
-  #walkHud{position:absolute;top:12px;left:0;right:0;text-align:center;font-weight:600;text-shadow:0 1px 3px #000}
+  .toggle{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);cursor:pointer;user-select:none}
+  .toggle input{display:none}
+  .toggle .sw2{width:38px;height:22px;border-radius:99px;background:#0c0f13;border:1px solid var(--line);position:relative;transition:background .2s}
+  .toggle .sw2::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--mut);transition:left .2s,background .2s}
+  .toggle input:checked + .sw2{background:#3a2a12;border-color:var(--warn)}
+  .toggle input:checked + .sw2::after{left:18px;background:var(--warn)}
+  .field{display:grid;grid-template-columns:110px 1fr 64px;align-items:center;gap:10px;margin:10px 0}
+  .field label{font-size:13px;color:var(--mut)}
+  .field input[type=range]{width:100%;accent-color:var(--warn)}
+  .field input.num,.field select{font:inherit;font-size:15px;letter-spacing:0;width:100%;padding:6px;margin:0;border-radius:8px;border:1px solid var(--line);background:#0c0f13;color:var(--txt);text-align:center}
+  .editing{border-color:var(--warn)}
   .muted{color:var(--mut);font-size:13px}
 </style>
 </head>
@@ -78,43 +86,49 @@
     </section>
 
     <section class="card">
-      <h2>Care</h2>
-      <div class="grid">
-        <button onclick="act('feed')"><span class="ic">🍖</span>Feed</button>
-        <button onclick="act('wash')"><span class="ic">🧼</span>Wash</button>
-        <button onclick="act('pet')"><span class="ic">✋</span>Pet</button>
-        <button onclick="act('fetch')"><span class="ic">🎾</span>Fetch</button>
-        <button onclick="startWalk()"><span class="ic">🦮</span>Walk</button>
-        <button id="trainBtn" onclick="act('train')"><span class="ic">🎓</span>Train</button>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2>Tricks <span id="trainProg" class="muted"></span></h2>
+      <h2>Tricks</h2>
       <div class="tricks" id="tricks"></div>
       <p class="muted">In game, tricks only work when Chop is happy (above 66%).</p>
     </section>
 
     <section class="card">
-      <h2>Collars</h2>
-      <div class="shop" id="shop"></div>
-      <p class="muted">Colors are approximate; the real collar is the game texture #.</p>
+      <h2>Collar</h2>
+      <div class="dog"><div class="sw" style="width:70px;border:0;padding:0"><i id="collarBig" style="height:18px;margin:0"></i></div>
+        <div class="muted" id="collarTxt"></div></div>
     </section>
 
-    <section class="card" id="resetCard">
-      <h2>Game values</h2>
-      <p class="muted" id="resetInfo">Puts Chop back the way he was before ChopApp and pauses the app (nothing else is written to the game).</p>
-      <div class="grid" style="grid-template-columns:1fr 1fr">
-        <button id="btnReset" onclick="cmd('reset','Restore the game\'s original values and pause the app?')">↩️ Restore originals</button>
-        <button onclick="cmd('resetdefault','Restore the defaults of a fresh save (no app) and pause the app?')">🧹 Game defaults</button>
+    <section class="card" id="editCard">
+      <div style="display:flex;align-items:center;gap:10px">
+        <h2 style="flex:1;margin:0">Manual edit</h2>
+        <label class="toggle"><input type="checkbox" id="editToggle" onchange="toggleEdit(this)"><span class="sw2"></span><span id="editLbl">off</span></label>
+      </div>
+      <p class="muted" id="editOff">View only. Turn this on to change Chop's values by hand.</p>
+      <div id="editor" hidden>
+        <p class="muted">Values go straight to the game. The iFruit app replaces them the next time it syncs.</p>
+        <div class="field"><label>Happiness</label><input type="range" min="0" max="100" id="eHappiness" oninput="$('nHappiness').value=this.value"><input class="num" type="number" min="0" max="100" id="nHappiness" oninput="$('eHappiness').value=this.value"></div>
+        <div class="field"><label>Food</label><input type="range" min="0" max="100" id="eHunger" oninput="$('nHunger').value=this.value"><input class="num" type="number" min="0" max="100" id="nHunger" oninput="$('eHunger').value=this.value"></div>
+        <div class="field"><label>Cleanliness</label><input type="range" min="0" max="100" id="eCleanliness" oninput="$('nCleanliness').value=this.value"><input class="num" type="number" min="0" max="100" id="nCleanliness" oninput="$('eCleanliness').value=this.value"></div>
+        <div class="field"><label>Tricks</label><select id="eTraining" style="grid-column:span 2"></select></div>
+        <div class="field"><label>Collar #</label><input class="num" type="number" min="0" id="eCollar" style="grid-column:span 2"></div>
+        <div class="field"><label>Credits</label><input class="num" type="number" min="0" id="eCredits" style="grid-column:span 2"></div>
+        <div class="grid" style="grid-template-columns:1fr 1fr">
+          <button onclick="fillEditor(S)">Undo changes</button>
+          <button class="primary" onclick="saveEdit()">Save</button>
+        </div>
+
+        <h2 style="margin-top:18px">Game values</h2>
+        <p class="muted" id="resetInfo">Puts Chop back the way he was before ChopApp and pauses the app (nothing else is written to the game).</p>
+        <div class="grid" style="grid-template-columns:1fr 1fr">
+          <button id="btnReset" onclick="cmd('reset','Restore the game\'s original values and pause the app?')">↩️ Restore originals</button>
+          <button onclick="cmd('resetdefault','Restore the defaults of a fresh save (no app) and pause the app?')">🧹 Game defaults</button>
+        </div>
+        <p class="muted">After restoring, save the game to keep it in your save file.</p>
       </div>
       <button id="btnResume" class="primary" style="width:100%;margin-top:8px" hidden onclick="cmd('resume')">▶️ Resume app</button>
-      <p class="muted">After restoring, save the game to keep it in your save file.</p>
     </section>
   </main>
 </div>
 
-<div id="walk"><canvas id="cv"></canvas><div id="walkHud"></div></div>
 <div id="toast"></div>
 
 <script>
@@ -138,8 +152,28 @@ async function login(){
   catch(e){ if(e.message!=='pin') toast('Could not reach the game.',true); }
 }
 
-async function act(name, value){
-  try { const r = await api('/api/action/'+name+(value!=null?'?value='+value:''), 'POST'); render(r); toast(r.message, !r.ok); }
+let EDIT = false;
+function toggleEdit(cb){
+  if (cb.checked && !confirm('Turn on manual edit?\n\nChanges are written to the game right away.')) { cb.checked = false; return; }
+  EDIT = cb.checked;
+  $('editor').hidden = !EDIT; $('editOff').hidden = EDIT;
+  $('editLbl').textContent = EDIT ? 'on' : 'off';
+  $('editCard').classList.toggle('editing', EDIT);
+  if (EDIT && S) fillEditor(S);
+}
+function fillEditor(s){
+  if (!s) return;
+  for (const [k,v] of [['Happiness',s.happiness],['Hunger',s.hunger],['Cleanliness',s.cleanliness]]) { $('e'+k).value = $('n'+k).value = Math.round(v); }
+  $('eTraining').innerHTML = s.tricks.map((t,i)=>`<option value="${i}">${i} — ${i===0?'none':s.tricks.slice(1,i+1).join(', ')}</option>`).join('');
+  $('eTraining').value = s.trainingLevel;
+  $('eCollar').max = s.collarCount-1; $('eCollar').value = s.collar;
+  $('eCredits').value = s.credits;
+}
+async function saveEdit(){
+  if (!EDIT) return;
+  const q = new URLSearchParams({ happiness:$('nHappiness').value, hunger:$('nHunger').value, cleanliness:$('nCleanliness').value,
+                                  trainingLevel:$('eTraining').value, collar:$('eCollar').value, credits:$('eCredits').value });
+  try { const r = await api('/api/set?'+q, 'POST'); render(r); fillEditor(r); toast(r.message, !r.ok); }
   catch(e){ if(e.message!=='pin') toast('No connection to the game.',true); }
 }
 
@@ -172,57 +206,11 @@ function render(s){
   if (g.hasOriginal === false) $('resetInfo').textContent = 'Original values were not saved (the game already had ChopApp values). Use "Game defaults".';
 
   $('tricks').innerHTML = s.tricks.slice(1).map((t,i)=>`<span class="trick ${i+1<=s.trainingLevel?'got':''}">${i+1<=s.trainingLevel?'✓':'🔒'} ${t}</span>`).join('');
-  const maxed = s.trainingLevel >= s.tricks.length-1;
-  $('trainProg').textContent = maxed ? '— complete' : `— next: ${s.tricks[s.trainingLevel+1]} ${s.trainingProgress}% (${s.trainCost} cr)`;
-  $('trainBtn').disabled = maxed;
-
-  let html='';
-  for(let i=0;i<s.collarCount;i++){
-    const own = s.owned.includes(i), eq = s.collar===i;
-    html += `<button class="sw ${eq?'eq':''}" onclick="act('buycollar',${i})"><i style="background:${COLORS[i%COLORS.length]}"></i>${eq?'Equipped':own?'Equip':s.prices[i]+' cr'}<br><span class="muted">#${i}</span></button>`;
-  }
-  $('shop').innerHTML = html;
+  $('collarBig').style.background = COLORS[s.collar % COLORS.length];
+  $('collarTxt').textContent = 'Texture #' + s.collar + ' (colors are approximate)';
 }
 
 async function poll(){ if(!PIN || $('app').hidden) return; try{ render(await api('/api/state')); }catch(e){} }
-
-// ---------------- walk minigame (collect bones, dodge cars) ----------------
-let W=null;
-function startWalk(){
-  const el=$('walk'), cv=$('cv'); el.style.display='block';
-  const dpr=window.devicePixelRatio||1; cv.width=innerWidth*dpr; cv.height=innerHeight*dpr;
-  const ctx=cv.getContext('2d'); ctx.scale(dpr,dpr);
-  W={ctx, x:innerWidth/2, y:innerHeight*0.75, tx:innerWidth/2, ty:innerHeight*0.75, items:[], cars:[], score:0, hits:0, t0:performance.now(), last:performance.now(), dur:30000, done:false};
-  const mv=e=>{ const p=e.touches?e.touches[0]:e; W.tx=p.clientX; W.ty=p.clientY; e.preventDefault(); };
-  el.onpointerdown=el.onpointermove=mv; el.ontouchmove=mv;
-  requestAnimationFrame(walkFrame);
-}
-function walkFrame(now){
-  if(!W||W.done) return;
-  const {ctx}=W, dt=Math.min(50,now-W.last); W.last=now;
-  const w=innerWidth, h=innerHeight, left=Math.max(0,W.dur-(now-W.t0));
-  W.x+=(W.tx-W.x)*0.12; W.y+=(W.ty-W.y)*0.12;
-  if(Math.random()<dt/600) W.items.push({x:20+Math.random()*(w-40), y:-20});
-  if(Math.random()<dt/(1400-Math.min(900,(now-W.t0)/30))) W.cars.push({x:Math.random()<.5?-60:w+60, y:80+Math.random()*(h-200), v:(Math.random()<.5?1:-1)*(0.15+Math.random()*0.2)});
-  W.cars.forEach(c=>{ if(c.x<0&&c.v<0||c.x>w&&c.v>0) c.v=-c.v; });
-  ctx.fillStyle='#1d3a22'; ctx.fillRect(0,0,w,h);
-  ctx.fillStyle='#24472a'; for(let i=0;i<h;i+=60) ctx.fillRect(0,(i+now/20)%h,w,2);
-  ctx.font='28px system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle';
-  W.items=W.items.filter(it=>{ it.y+=dt*0.12; if(Math.hypot(it.x-W.x,it.y-W.y)<34){W.score++; return false;} ctx.fillText('🦴',it.x,it.y); return it.y<h+30; });
-  W.cars=W.cars.filter(c=>{ c.x+=c.v*dt; if(!c.hit&&Math.hypot(c.x-W.x,c.y-W.y)<36){c.hit=true;W.hits++; navigator.vibrate&&navigator.vibrate(120);} ctx.fillText(c.v>0?'🚗':'🚙',c.x,c.y); return c.x>-80&&c.x<w+80; });
-  ctx.font='40px system-ui'; ctx.fillText('🐕',W.x,W.y);
-  const pts=Math.max(0,W.score-W.hits*2);
-  $('walkHud').textContent=`🦴 ${pts}   ⏱ ${Math.ceil(left/1000)}s   (touch and drag)`;
-  if(left<=0){ W.done=true; finishWalk(pts); return; }
-  requestAnimationFrame(walkFrame);
-}
-function finishWalk(pts){
-  const medal = pts>=30?3:pts>=20?2:pts>=10?1:0;
-  const names=['no medal','bronze 🥉','silver 🥈','gold 🥇'];
-  $('walk').style.display='none'; W=null;
-  toast(`Walk: ${pts} bones — ${names[medal]}`);
-  act('walk', medal);
-}
 
 // ---------------- startup ----------------
 PIN = store.get('chopPin') || new URLSearchParams(location.search).get('pin');

@@ -54,6 +54,7 @@ namespace ChopApp
                 if (cmd == "resume") { paused = false; return "App resumed: the app's values are being applied to the game again."; }
                 return null;
             };
+            server.Log = Log;
             server.Ros = new RosEmulator(sim, pin, dir, Log);
             try { server.Start(IPAddress.Any, port); }
             catch (Exception e) { Log("Could not open port " + port + ": " + e.Message); }
