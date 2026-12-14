@@ -4,6 +4,8 @@
 //   POST /api/action/{name}?value=N    -> feed | wash | pet | fetch | walk | train | buycollar
 //   POST /api/cmd/{name}                -> host commands (reset, resetdefault, resume)
 // Every API call requires the PIN (X-Chop-Pin header or ?pin=), shown by the host.
+//   *    /<host>.rockstargames.com/...  -> RosEmulator (original iFruit app, patched APK)
+using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Net;
@@ -25,6 +27,9 @@ namespace ChopApp
         private readonly byte[] _page;
         /// <summary>Extra host commands (e.g. reset). Returns the message, or null if unknown.</summary>
         public Func<string, string> Command;
+        /// <summary>Fake Social Club endpoints for the original iFruit app (optional).</summary>
+        public RosEmulator Ros;
+        private const int MaxBody = 4 * 1024 * 1024;
 
         public ChopServer(ChopSim sim, string pin, Func<string> gameInfoJson)
         {
@@ -58,22 +63,30 @@ namespace ChopApp
             {
                 try
                 {
-                    client.ReceiveTimeout = 5000;
+                    client.ReceiveTimeout = 10000;
                     var stream = client.GetStream();
-                    var reader = new StreamReader(stream, Encoding.ASCII);
-                    string requestLine = reader.ReadLine();
+                    string head = ReadHead(stream);
+                    if (head == null) return;
+                    var headLines = head.Split(new[] { "\r\n" }, StringSplitOptions.None);
+                    string requestLine = headLines[0];
                     if (string.IsNullOrEmpty(requestLine)) return;
-                    string pinHeader = null; int contentLength = 0;
-                    string line;
-                    while (!string.IsNullOrEmpty(line = reader.ReadLine()))
+                    var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    for (int h = 1; h < headLines.Length; h++)
                     {
-                        int i = line.IndexOf(':');
-                        if (i <= 0) continue;
-                        string k = line.Substring(0, i).Trim().ToLowerInvariant(), v = line.Substring(i + 1).Trim();
-                        if (k == "x-chop-pin") pinHeader = v;
-                        else if (k == "content-length") int.TryParse(v, out contentLength);
+                        int i = headLines[h].IndexOf(':');
+                        if (i > 0) headers[headLines[h].Substring(0, i).Trim()] = headLines[h].Substring(i + 1).Trim();
                     }
-                    if (contentLength > 0 && contentLength < 4096) { var buf = new char[contentLength]; reader.Read(buf, 0, contentLength); }
+                    string pinHeader, lenText, expect;
+                    headers.TryGetValue("X-Chop-Pin", out pinHeader);
+                    int contentLength = 0;
+                    if (headers.TryGetValue("Content-Length", out lenText)) int.TryParse(lenText, out contentLength);
+                    if (contentLength < 0 || contentLength > MaxBody) { Send(stream, 400, "text/plain", "body too large"); return; }
+                    if (headers.TryGetValue("Expect", out expect) && expect.Equals("100-continue", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var cont = Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n");
+                        stream.Write(cont, 0, cont.Length);
+                    }
+                    byte[] body = ReadExact(stream, contentLength);
 
                     var parts = requestLine.Split(' ');
                     if (parts.Length < 2) { Send(stream, 400, "text/plain", "bad request"); return; }
@@ -81,6 +94,23 @@ namespace ChopApp
                     string path = target, query = "";
                     int q = target.IndexOf('?');
                     if (q >= 0) { path = target.Substring(0, q); query = target.Substring(q + 1); }
+
+                    // Original iFruit app: /<host>.rockstargames.com/<path>
+                    if (Ros != null && path.Length > 1)
+                    {
+                        int slash = path.IndexOf('/', 1);
+                        string host = slash < 0 ? path.Substring(1) : path.Substring(1, slash - 1);
+                        if (RosEmulator.IsRosHost(host))
+                        {
+                            client.ReceiveTimeout = 0;
+                            var rr = new RosRequest { Method = method, Host = host, Path = slash < 0 ? "/" : path.Substring(slash),
+                                                      Query = query, Headers = headers, Body = body };
+                            var resp = Ros.Handle(rr);
+                            Send(stream, resp.Code, resp.ContentType, resp.Body);
+                            return;
+                        }
+                    }
+
                     string pin = pinHeader ?? QueryValue(query, "pin");
 
                     if (method == "GET" && (path == "/" || path == "/index.html"))
@@ -133,13 +163,48 @@ namespace ChopApp
 
         private static void Send(Stream s, int code, string type, byte[] body)
         {
-            string status = code == 200 ? "OK" : code == 401 ? "Unauthorized" : code == 404 ? "Not Found" : "Bad Request";
+            string status = code == 200 ? "OK" : code == 401 ? "Unauthorized" : code == 404 ? "Not Found" :
+                            code == 500 ? "Internal Server Error" : "Bad Request";
             string head = "HTTP/1.1 " + code + " " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: " + body.Length +
                           "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
             var h = Encoding.ASCII.GetBytes(head);
             s.Write(h, 0, h.Length);
             s.Write(body, 0, body.Length);
             s.Flush();
+        }
+
+        /// <summary>Reads the request line and headers (up to the blank line), byte by byte.</summary>
+        private static string ReadHead(Stream s)
+        {
+            var buf = new List<byte>(512);
+            while (buf.Count < 65536)
+            {
+                int b = s.ReadByte();
+                if (b < 0) return buf.Count == 0 ? null : Encoding.ASCII.GetString(buf.ToArray());
+                buf.Add((byte)b);
+                int n = buf.Count;
+                if (n >= 4 && buf[n - 4] == '\r' && buf[n - 3] == '\n' && buf[n - 2] == '\r' && buf[n - 1] == '\n')
+                    return Encoding.ASCII.GetString(buf.ToArray(), 0, n - 4);
+                if (n >= 2 && buf[n - 2] == '\n' && buf[n - 1] == '\n')
+                    return Encoding.ASCII.GetString(buf.ToArray(), 0, n - 2).Replace("\n", "\r\n");
+            }
+            return null;
+        }
+
+        private static byte[] ReadExact(Stream s, int count)
+        {
+            var data = new byte[count];
+            int got = 0;
+            while (got < count)
+            {
+                int r = s.Read(data, got, count - got);
+                if (r <= 0) break;
+                got += r;
+            }
+            if (got == count) return data;
+            var part = new byte[got];
+            Array.Copy(data, part, got);
+            return part;
         }
 
         private static byte[] LoadPage()

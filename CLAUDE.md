@@ -12,7 +12,7 @@ Zanin usually chats in Brazilian Portuguese, so reply in Portuguese unless asked
 | Companion web app (phone) | `web/index.html` | Done, embedded in both binaries |
 | ScriptHookVDotNet mod (F7 menu) | `mod/` | Builds; **blocked**: no ScriptHookV for Zanin's game build |
 | External program (writes to process memory) | `external/` | **Working** on Zanin's PC ("connected") |
-| Original iFruit APK talking to the local server | (to do) | **Next step** |
+| Original iFruit APK talking to the local server | `apk/` + `shared/RosEmulator.cs` | Patched APK builds; **not yet tested on the phone** |
 
 Zanin's setup: Windows, GTA V **Enhanced 1.0.1158.16** (Steam,
 `C:\Program Files (x86)\Steam\steamapps\common\Grand Theft Auto V Enhanced`), BattlEye off.
@@ -49,9 +49,11 @@ Addresses (each global = 8 bytes):
 `external/MemoryBridge.cs` scans the process's private RW memory for this signature, so it works on
 any build without an address table. It keeps the pre-ChopApp values in `ChopApp.original` for `reset`.
 
-## Original APK (next step)
+## Original APK (in progress; see docs/apk-analysis.md and apk/README.md)
 
-In `binaries/` (not in Git): `ifruit-1.11.44.3-google.apk`, the last release (Dec 2019).
+In `binaries/` (not in Git): `ifruit-1-11-44-3-google.apk`, the last release (Dec 2019), plus
+`iFruit_1.10.40.4.apk` and its OBBs `main.98` (same size as the `main.145` that 1.11 wants) and the
+192-byte placeholder `patch.143`. `python apk/build.py` builds the patched APK into `binaries/out/`.
 - SHA-256 `14a114acb81b11c33c737ac13f6e327223a39d4ac394120cdce78c06bae345a0`
 - Rockstar v1 signature (CN=Rockstar Games, OU=Publisher) **valid**, all 630 files intact.
 - `com.rockstargames.ifruit`, versionCode 151, minSdk 18, **targetSdk 28**.

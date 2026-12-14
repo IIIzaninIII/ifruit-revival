@@ -54,6 +54,7 @@ namespace ChopApp
                 if (cmd == "resume") { paused = false; return "App resumed: the app's values are being applied to the game again."; }
                 return null;
             };
+            server.Ros = new RosEmulator(sim, pin, dir, Log);
             try { server.Start(IPAddress.Any, port); }
             catch (Exception e) { Log("Could not open port " + port + ": " + e.Message); }
 
@@ -61,6 +62,7 @@ namespace ChopApp
             Console.WriteLine("  ChopApp external — no ScriptHookV");
             Console.WriteLine("  Phone app: http://" + LanIp() + ":" + port + "   (on this PC: http://127.0.0.1:" + port + ")");
             Console.WriteLine("  PIN: " + pin);
+            Console.WriteLine("  Original iFruit (patched APK): server.txt = http://" + LanIp() + ":" + port + "  — log in with the PIN as password");
             Console.WriteLine("  Commands: max | h <0-100> | t <0-4> | c <n> | status | scan");
             Console.WriteLine("            reset (restore the game's original values and pause) | reset default | resume | exit");
             Console.WriteLine();

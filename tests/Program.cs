@@ -13,5 +13,34 @@ var path=System.IO.Path.GetTempFileName(); sim.Save(path); var sim2=ChopSim.Load
 Check(sim2.Snapshot().Collar==4 && sim2.Snapshot().TrainingLevel==1 && System.Linq.Enumerable.Contains(sim2.OwnedCollars,7), "save/load roundtrip");
 // servidor
 var srv=new ChopServer(sim2,"4321",()=>"\"game\":{\"status\":\"teste\",\"connected\":true}"); srv.Start(IPAddress.Loopback,18765);
+// ROS emulator (original iFruit app)
+var rosDir=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"chop-ros-test-"+Guid.NewGuid().ToString("N"));
+var ros=new RosEmulator(sim2,"4321",rosDir,null,()=>t); ros.PresenceHoldMs=0; srv.Ros=ros;
+string Http(string method,string url,string body=null,string ct=null){
+  var req=(HttpWebRequest)WebRequest.Create(url); req.Method=method;
+  if(body!=null){ var b=System.Text.Encoding.UTF8.GetBytes(body); req.ContentType=ct??"application/x-www-form-urlencoded"; using(var st=req.GetRequestStream()) st.Write(b,0,b.Length); }
+  try{ using(var resp=(HttpWebResponse)req.GetResponse()) using(var rd=new System.IO.StreamReader(resp.GetResponseStream())) return (int)resp.StatusCode+" "+rd.ReadToEnd(); }
+  catch(WebException e) when (e.Response is HttpWebResponse er){ using(er) using(var rd=new System.IO.StreamReader(er.GetResponseStream())) return (int)er.StatusCode+" "+rd.ReadToEnd(); } }
+string B="http://127.0.0.1:18765/prod.ros.rockstargames.com/gta5ifruit/11/gameservices/";
+var bad=Http("POST",B+"auth.asmx/CreateTicketSc3","email=a%40b.c&password=nope&platformName=android");
+Check(bad.StartsWith("200 ") && bad.Contains("AuthenticationFailed"), "ros: wrong password rejected");
+var ok=Http("POST",B+"auth.asmx/CreateTicketSc3","email=a%40b.c&password=4321&platformName=android");
+var tk=System.Text.RegularExpressions.Regex.Match(ok,"<Ticket>([^<]+)</Ticket>").Groups[1].Value;
+Check(ok.Contains("<Status>1</Status>") && tk.Length>10, "ros: PIN login returns ticket");
+Check(Http("POST",B+"socialclub.asmx/GetLinkedAccountInfo","ticket="+tk).Contains("OnlineService=\"pcros\""), "ros: linked PC account");
+string C="http://127.0.0.1:18765/prod.ros.rockstargames.com/cloudservices/members/sc/100000001/GTA5/dog/gamepcros.json";
+Check(Http("GET",C).StartsWith("404"), "ros: no dog file before upload");
+var mp="--XyZ\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"game.json\"\r\nContent-Type: application/json\r\n\r\n"+
+       "{\"saveData\":{\"happiness\":\"90\",\"hunger\":70,\"cleanliness\":60,\"trainingLevel\":3,\"collar\":2,\"time_stamp\":5,\"usedApp\":0}}\r\n--XyZ--\r\n";
+Check(Http("POST",C+"?ticket=bogus",mp,"multipart/form-data; boundary=XyZ").StartsWith("401"), "ros: upload needs our ticket");
+Check(Http("POST",C+"?ticket="+Uri.EscapeDataString(tk),mp,"multipart/form-data; boundary=XyZ").Contains("<Status>1</Status>"), "ros: multipart upload accepted");
+var st=sim2.Snapshot(); Check(Math.Abs(st.Happiness-90)<0.01 && st.TrainingLevel==3 && st.Collar==2 && Math.Abs(st.Cleanliness-60)<0.01, "ros: upload applied to sim");
+sim2.Set(x=>{x.Happiness=40;x.TrainingLevel=4;});
+var got=Http("GET",C+"?ticket="+Uri.EscapeDataString(tk));
+Check(got.Contains("\"happiness\":\"40\"") && got.Contains("\"trainingLevel\":4") && got.Contains("\"time_stamp\":"+t) && got.Contains("\"usedApp\":1"), "ros: download patched with sim values: "+got);
+Check(Http("POST",B+"Presence.asmx/WaitMessage","x=1").StartsWith("200"), "ros: presence answers");
+Check(Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/titles/whatever.xml").StartsWith("404"), "ros: unknown route 404");
+Check(System.IO.File.ReadAllText(System.IO.Path.Combine(rosDir,"ros-log.txt")).Contains("password=***"), "ros: password redacted in log");
+Check(Http("GET","http://127.0.0.1:18765/api/state").StartsWith("401"), "api still needs PIN");
 Console.WriteLine(fails==0?"CORE OK":"CORE FAILS "+fails);
 srv.Dispose(); return fails;
