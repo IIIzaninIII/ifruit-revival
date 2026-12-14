@@ -2,7 +2,7 @@ bin/
 obj/
 *.user
 .vs/
-# Binários da Rockstar (APK/OBB) e saídas de engenharia reversa: nunca versionar
+# Rockstar binaries (APK/OBB) and reverse-engineering output: never commit
 binaries/*
 !binaries/README.md
 *.apk

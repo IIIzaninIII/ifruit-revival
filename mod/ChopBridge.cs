@@ -1,18 +1,18 @@
-// ChopBridge.cs — escreve o estado do Chop nas globais do save, no lugar do servidor do iFruit.
+// ChopBridge.cs — writes Chop's state into the save globals, replacing the iFruit server.
 //
-// O que o jogo faz (scripts decompilados, social_controller.c / chop.c):
+// What the game does (decompiled scripts, social_controller.c / chop.c):
 //   APP_SET_APP("dog"); APP_SET_BLOCK("saveData"); if (APP_DATA_VALID()) {
 //      SaveGlobal.f_20122.f_254     = happiness       (float 0..100)
 //      SaveGlobal.f_20122.f_254.f_1 = cleanliness     (float)
 //      SaveGlobal.f_20122.f_254.f_2 = hunger          (float)
 //      SaveGlobal.f_20122.f_254.f_3 = trainingLevel   (int 0..4)
-//      SaveGlobal.f_20122.f_254.f_4 = collar          (int, textura do componente 3)
-//      SaveGlobal.f_20122.f_254.f_5 = 1               (dados válidos)
-//      SaveGlobal.f_20122.f_263     = usedApp != 0    (sem isso o chop.c ignora a coleira)
+//      SaveGlobal.f_20122.f_254.f_4 = collar          (int, component 3 texture)
+//      SaveGlobal.f_20122.f_254.f_5 = 1               (data valid)
+//      SaveGlobal.f_20122.f_263     = usedApp != 0    (without it chop.c ignores the collar)
 //   }
-// Com o servidor desligado, APP_DATA_VALID() é falso, nada disso é preenchido e o chop.c
-// considera o Chop "infeliz" (func_43 retorna 2) e recusa todos os truques.
-// Como SaveGlobal é a struct do save, o que escrevemos aqui fica gravado quando o jogo salva.
+// With the server shut down, APP_DATA_VALID() is false, none of this is filled in, and chop.c
+// treats Chop as "unhappy" (func_43 returns 2) and refuses every trick.
+// SaveGlobal is the savegame struct, so whatever we write here is persisted when the game saves.
 using System;
 using GTA;
 using GTA.Native;
@@ -46,8 +46,8 @@ namespace ChopApp
         static GlobalVariable G(int i) => GlobalVariable.Get(i);
 
         /// <summary>
-        /// Confere se os endereços batem com esta versão do jogo antes de escrever qualquer coisa.
-        /// Valores fora das faixas = offsets errados (outra build) -> não escreve.
+        /// Checks that the addresses match this game build before writing anything.
+        /// Out-of-range values = wrong offsets (another build) -> do not write.
         /// </summary>
         public bool LooksValid()
         {
@@ -55,7 +55,7 @@ namespace ChopApp
             {
                 if (!SignatureAt(_g.SaveGlobal + _g.AppBlock))
                 {
-                    LastError = "Assinatura da struct do app não encontrada em Global_" + (_g.SaveGlobal + _g.AppBlock) + ".";
+                    LastError = "App struct signature not found at Global_" + (_g.SaveGlobal + _g.AppBlock) + ".";
                     return false;
                 }
                 float h = G(_g.Happiness).Read<float>();
@@ -68,13 +68,13 @@ namespace ChopApp
                           && col >= 0 && col < 64
                           && (valid == 0 || valid == 1)
                           && (used == 0 || used == 1);
-                if (!ok) LastError = $"Valores inesperados (h={h}, tr={tr}, col={col}, valid={valid}, used={used}). Ajuste os offsets no ChopApp.ini.";
+                if (!ok) LastError = $"Unexpected values (h={h}, tr={tr}, col={col}, valid={valid}, used={used}). Fix the offsets in ChopApp.ini.";
                 return ok;
             }
             catch (Exception e) { LastError = e.Message; return false; }
         }
 
-        // A struct<292> do app (main.c) tem arrays de tamanho fixo 3 em +0, +130, +273 e +277.
+        // The app struct<292> (main.c) has fixed-size-3 arrays at +0, +130, +273 and +277.
         static bool SignatureAt(int b)
         {
             return G(b).Read<int>() == 3 && G(b + 130).Read<int>() == 3
@@ -82,8 +82,8 @@ namespace ChopApp
         }
 
         /// <summary>
-        /// Procura a struct do app numa faixa de globais (para outras builds / Enhanced).
-        /// Retorna o índice absoluto de ".f_20122" ou -1. Exige resultado único.
+        /// Searches a range of globals for the app struct (other builds / Enhanced).
+        /// Returns the absolute index of ".f_20122", or -1. Requires a unique match.
         /// </summary>
         public static int Scan(int from, int to)
         {
@@ -99,7 +99,7 @@ namespace ChopApp
                     if (float.IsNaN(h) || h < 0 || h > 100 || tr < 0 || tr > Tricks.Max || (v != 0 && v != 1)) continue;
                     found = i; hits++;
                 }
-                catch { break; } // saiu do bloco de globais alocado
+                catch { break; } // left the allocated globals block
             }
             return hits == 1 ? found : -1;
         }
@@ -119,7 +119,7 @@ namespace ChopApp
             $"h={G(_g.Happiness).Read<float>():0.#} tr={G(_g.Training).Read<int>()} col={G(_g.Collar).Read<int>()} " +
             $"valid={G(_g.Valid).Read<int>()} used={G(_g.UsedApp).Read<int>()} @Global_{_g.Happiness}";
 
-        /// <summary>Troca a coleira na hora no Chop que estiver perto (o chop.c só aplica quando ele nasce).</summary>
+        /// <summary>Swaps the collar immediately on a nearby Chop (chop.c only applies it when he spawns).</summary>
         public static void ApplyCollarLive(Ped chop, int collar)
         {
             if (chop == null || !chop.Exists()) return;

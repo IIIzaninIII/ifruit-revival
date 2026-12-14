@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
@@ -54,62 +54,62 @@
 <div id="login" class="login" hidden>
   <div style="font-size:60px">🐕</div>
   <h1>Chop</h1>
-  <p class="muted">Digite o PIN que aparece no jogo (menu do mod).</p>
+  <p class="muted">Enter the PIN shown by ChopApp on your PC.</p>
   <input id="pin" inputmode="numeric" maxlength="6" autocomplete="off">
-  <button class="primary" style="width:100%" onclick="login()">Entrar</button>
+  <button class="primary" style="width:100%" onclick="login()">Sign in</button>
 </div>
 
 <div id="app" hidden>
-  <header><h1>🍏 Chop the Dog</h1><span id="game" class="pill">jogo offline</span></header>
+  <header><h1>🍏 Chop the Dog</h1><span id="game" class="pill">game offline</span></header>
   <main>
     <section class="card dog">
       <div class="face">🐶<div class="collar" id="collarSw"></div></div>
       <div style="flex:1">
         <div class="mood" id="mood">—</div>
         <div class="muted" id="moodHint"></div>
-        <div class="credits" id="credits">0 créditos</div>
+        <div class="credits" id="credits">0 credits</div>
       </div>
     </section>
 
     <section class="card">
-      <div class="bar"><label><span>Felicidade</span><span id="hV"></span></label><div class="track"><div class="fill" id="hB"></div></div></div>
-      <div class="bar"><label><span>Alimentação</span><span id="fV"></span></label><div class="track"><div class="fill" id="fB"></div></div></div>
-      <div class="bar"><label><span>Limpeza</span><span id="cV"></span></label><div class="track"><div class="fill" id="cB"></div></div></div>
+      <div class="bar"><label><span>Happiness</span><span id="hV"></span></label><div class="track"><div class="fill" id="hB"></div></div></div>
+      <div class="bar"><label><span>Food</span><span id="fV"></span></label><div class="track"><div class="fill" id="fB"></div></div></div>
+      <div class="bar"><label><span>Cleanliness</span><span id="cV"></span></label><div class="track"><div class="fill" id="cB"></div></div></div>
     </section>
 
     <section class="card">
-      <h2>Cuidar</h2>
+      <h2>Care</h2>
       <div class="grid">
-        <button onclick="act('feed')"><span class="ic">🍖</span>Comida</button>
-        <button onclick="act('wash')"><span class="ic">🧼</span>Banho</button>
-        <button onclick="act('pet')"><span class="ic">✋</span>Carinho</button>
-        <button onclick="act('fetch')"><span class="ic">🎾</span>Bolinha</button>
-        <button onclick="startWalk()"><span class="ic">🦮</span>Passeio</button>
-        <button id="trainBtn" onclick="act('train')"><span class="ic">🎓</span>Treinar</button>
+        <button onclick="act('feed')"><span class="ic">🍖</span>Feed</button>
+        <button onclick="act('wash')"><span class="ic">🧼</span>Wash</button>
+        <button onclick="act('pet')"><span class="ic">✋</span>Pet</button>
+        <button onclick="act('fetch')"><span class="ic">🎾</span>Fetch</button>
+        <button onclick="startWalk()"><span class="ic">🦮</span>Walk</button>
+        <button id="trainBtn" onclick="act('train')"><span class="ic">🎓</span>Train</button>
       </div>
     </section>
 
     <section class="card">
-      <h2>Truques <span id="trainProg" class="muted"></span></h2>
+      <h2>Tricks <span id="trainProg" class="muted"></span></h2>
       <div class="tricks" id="tricks"></div>
-      <p class="muted">No jogo, só funcionam com o Chop feliz (acima de 66%).</p>
+      <p class="muted">In game, tricks only work when Chop is happy (above 66%).</p>
     </section>
 
     <section class="card">
-      <h2>Coleiras</h2>
+      <h2>Collars</h2>
       <div class="shop" id="shop"></div>
-      <p class="muted">As cores são aproximadas; a coleira real é a textura nº do jogo.</p>
+      <p class="muted">Colors are approximate; the real collar is the game texture #.</p>
     </section>
 
     <section class="card" id="resetCard">
-      <h2>Valores do jogo</h2>
-      <p class="muted" id="resetInfo">Volta o Chop ao que era antes do ChopApp e pausa o app (nada mais é escrito no jogo).</p>
+      <h2>Game values</h2>
+      <p class="muted" id="resetInfo">Puts Chop back the way he was before ChopApp and pauses the app (nothing else is written to the game).</p>
       <div class="grid" style="grid-template-columns:1fr 1fr">
-        <button id="btnReset" onclick="cmd('reset','Restaurar os valores originais do jogo e pausar o app?')">↩️ Restaurar originais</button>
-        <button onclick="cmd('resetdefault','Restaurar os valores padrão de um save novo (sem app) e pausar o app?')">🧹 Padrão do jogo</button>
+        <button id="btnReset" onclick="cmd('reset','Restore the game\'s original values and pause the app?')">↩️ Restore originals</button>
+        <button onclick="cmd('resetdefault','Restore the defaults of a fresh save (no app) and pause the app?')">🧹 Game defaults</button>
       </div>
-      <button id="btnResume" class="primary" style="width:100%;margin-top:8px" hidden onclick="cmd('resume')">▶️ Retomar app</button>
-      <p class="muted">Depois de restaurar, salve o jogo para gravar no save.</p>
+      <button id="btnResume" class="primary" style="width:100%;margin-top:8px" hidden onclick="cmd('resume')">▶️ Resume app</button>
+      <p class="muted">After restoring, save the game to keep it in your save file.</p>
     </section>
   </main>
 </div>
@@ -127,7 +127,7 @@ function toast(msg, bad){ const t=$('toast'); t.textContent=msg; t.className=bad
 
 async function api(path, method='GET'){
   const r = await fetch(path, { method, headers:{'X-Chop-Pin':PIN} });
-  if (r.status===401){ store.set('chopPin',''); showLogin('PIN incorreto.'); throw new Error('pin'); }
+  if (r.status===401){ store.set('chopPin',''); showLogin('Wrong PIN.'); throw new Error('pin'); }
   return r.json();
 }
 
@@ -135,18 +135,18 @@ function showLogin(msg){ $('app').hidden=true; $('login').hidden=false; if(msg) 
 async function login(){
   PIN = $('pin').value.trim();
   try { render(await api('/api/state')); store.set('chopPin',PIN); $('login').hidden=true; $('app').hidden=false; }
-  catch(e){ if(e.message!=='pin') toast('Não consegui falar com o jogo.',true); }
+  catch(e){ if(e.message!=='pin') toast('Could not reach the game.',true); }
 }
 
 async function act(name, value){
   try { const r = await api('/api/action/'+name+(value!=null?'?value='+value:''), 'POST'); render(r); toast(r.message, !r.ok); }
-  catch(e){ if(e.message!=='pin') toast('Sem conexão com o jogo.',true); }
+  catch(e){ if(e.message!=='pin') toast('No connection to the game.',true); }
 }
 
 async function cmd(name, ask){
   if (ask && !confirm(ask)) return;
   try { const r = await api('/api/cmd/'+name, 'POST'); render(r); toast(r.message, !r.ok); }
-  catch(e){ if(e.message!=='pin') toast('Sem conexão com o jogo.',true); }
+  catch(e){ if(e.message!=='pin') toast('No connection to the game.',true); }
 }
 
 function bar(id, v){
@@ -159,34 +159,34 @@ function render(s){
   S = s;
   bar('h', s.happiness); bar('f', s.hunger); bar('c', s.cleanliness);
   const h = s.happiness;
-  $('mood').textContent = h>66 ? 'Feliz 😄' : h>33 ? 'De boa 🙂' : 'Triste 😞';
-  $('moodHint').textContent = h>66 ? 'Obedece e faz todos os truques que sabe.' : h>33 ? 'Obedece, mas ainda não faz truques.' : 'Recusa truques no jogo.';
-  $('credits').textContent = s.credits + ' créditos';
+  $('mood').textContent = h>66 ? 'Happy 😄' : h>33 ? 'Okay 🙂' : 'Sad 😞';
+  $('moodHint').textContent = h>66 ? 'Obeys and performs every trick he knows.' : h>33 ? 'Obeys, but won\'t do tricks yet.' : 'Refuses tricks in game.';
+  $('credits').textContent = s.credits + ' credits';
   $('collarSw').style.background = COLORS[s.collar % COLORS.length];
   const g = s.game || {};
-  $('game').textContent = g.connected ? 'jogo conectado' : ('jogo: ' + (g.status||'offline'));
+  $('game').textContent = g.connected ? 'game connected' : ('game: ' + (g.status||'offline'));
   $('game').className = 'pill' + (g.connected && !g.paused ? ' on' : '');
-  if (g.paused) $('game').textContent = 'app pausado';
+  if (g.paused) $('game').textContent = 'app paused';
   $('btnResume').hidden = !g.paused;
   $('btnReset').disabled = g.hasOriginal === false;
-  if (g.hasOriginal === false) $('resetInfo').textContent = 'Os valores originais não foram guardados (o jogo já tinha valores do ChopApp). Use "Padrão do jogo".';
+  if (g.hasOriginal === false) $('resetInfo').textContent = 'Original values were not saved (the game already had ChopApp values). Use "Game defaults".';
 
   $('tricks').innerHTML = s.tricks.slice(1).map((t,i)=>`<span class="trick ${i+1<=s.trainingLevel?'got':''}">${i+1<=s.trainingLevel?'✓':'🔒'} ${t}</span>`).join('');
   const maxed = s.trainingLevel >= s.tricks.length-1;
-  $('trainProg').textContent = maxed ? '— completo' : `— próximo: ${s.tricks[s.trainingLevel+1]} ${s.trainingProgress}% (${s.trainCost} cr)`;
+  $('trainProg').textContent = maxed ? '— complete' : `— next: ${s.tricks[s.trainingLevel+1]} ${s.trainingProgress}% (${s.trainCost} cr)`;
   $('trainBtn').disabled = maxed;
 
   let html='';
   for(let i=0;i<s.collarCount;i++){
     const own = s.owned.includes(i), eq = s.collar===i;
-    html += `<button class="sw ${eq?'eq':''}" onclick="act('buycollar',${i})"><i style="background:${COLORS[i%COLORS.length]}"></i>${eq?'Usando':own?'Usar':s.prices[i]+' cr'}<br><span class="muted">nº ${i}</span></button>`;
+    html += `<button class="sw ${eq?'eq':''}" onclick="act('buycollar',${i})"><i style="background:${COLORS[i%COLORS.length]}"></i>${eq?'Equipped':own?'Equip':s.prices[i]+' cr'}<br><span class="muted">#${i}</span></button>`;
   }
   $('shop').innerHTML = html;
 }
 
 async function poll(){ if(!PIN || $('app').hidden) return; try{ render(await api('/api/state')); }catch(e){} }
 
-// ---------------- minigame do passeio (pegar ossos, desviar dos carros) ----------------
+// ---------------- walk minigame (collect bones, dodge cars) ----------------
 let W=null;
 function startWalk(){
   const el=$('walk'), cv=$('cv'); el.style.display='block';
@@ -212,19 +212,19 @@ function walkFrame(now){
   W.cars=W.cars.filter(c=>{ c.x+=c.v*dt; if(!c.hit&&Math.hypot(c.x-W.x,c.y-W.y)<36){c.hit=true;W.hits++; navigator.vibrate&&navigator.vibrate(120);} ctx.fillText(c.v>0?'🚗':'🚙',c.x,c.y); return c.x>-80&&c.x<w+80; });
   ctx.font='40px system-ui'; ctx.fillText('🐕',W.x,W.y);
   const pts=Math.max(0,W.score-W.hits*2);
-  $('walkHud').textContent=`🦴 ${pts}   ⏱ ${Math.ceil(left/1000)}s   (toque e arraste)`;
+  $('walkHud').textContent=`🦴 ${pts}   ⏱ ${Math.ceil(left/1000)}s   (touch and drag)`;
   if(left<=0){ W.done=true; finishWalk(pts); return; }
   requestAnimationFrame(walkFrame);
 }
 function finishWalk(pts){
   const medal = pts>=30?3:pts>=20?2:pts>=10?1:0;
-  const names=['sem medalha','bronze 🥉','prata 🥈','ouro 🥇'];
+  const names=['no medal','bronze 🥉','silver 🥈','gold 🥇'];
   $('walk').style.display='none'; W=null;
-  toast(`Passeio: ${pts} ossos — ${names[medal]}`);
+  toast(`Walk: ${pts} bones — ${names[medal]}`);
   act('walk', medal);
 }
 
-// ---------------- início ----------------
+// ---------------- startup ----------------
 PIN = store.get('chopPin') || new URLSearchParams(location.search).get('pin');
 if (PIN) { $('pin').value=PIN; login(); } else showLogin();
 setInterval(poll, 3000);

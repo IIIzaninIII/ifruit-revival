@@ -1,4 +1,4 @@
-// ChopAppScript.cs — script ScriptHookVDotNet 3: liga o "app" ao jogo.
+// ChopAppScript.cs — ScriptHookVDotNet 3 script: connects the "app" to the game.
 using System;
 using System.IO;
 using System.Linq;
@@ -31,7 +31,7 @@ namespace ChopApp
         private int _appliedCollar = -1;
         private bool _chopWasDead;
         private bool _refreshing;
-        private string _status = "aguardando o jogo carregar";
+        private string _status = "waiting for the game to load";
 
         private readonly ObjectPool _pool = new ObjectPool();
         private NativeMenu _menu;
@@ -42,7 +42,7 @@ namespace ChopApp
 
         public ChopAppScript()
         {
-            // ---- configuração (ChopApp.ini ao lado do .dll) ----
+            // ---- configuration (ChopApp.ini next to the .dll) ----
             _g.SaveGlobal = Settings.GetValue("Globals", "SaveGlobal", _g.SaveGlobal);
             _g.AppBlock = Settings.GetValue("Globals", "AppBlock", _g.AppBlock);
             _g.DogData = Settings.GetValue("Globals", "DogData", _g.DogData);
@@ -88,22 +88,22 @@ namespace ChopApp
                 if (_bridge.LooksValid())
                 {
                     _validated = true; _warned = false; _appliedRevision = -1;
-                    _status = "conectado";
-                    Notification.Show("~g~Chop App~s~ conectado.~n~Abra no celular: ~b~" + _url + "~s~~n~PIN: ~y~" + _pin);
+                    _status = "connected";
+                    Notification.Show("~g~Chop App~s~ connected.~n~Open on your phone: ~b~" + _url + "~s~~n~PIN: ~y~" + _pin);
                 }
                 else
                 {
-                    _status = "offsets inválidos";
+                    _status = "invalid offsets";
                     if (!_warned)
                     {
                         _warned = true;
-                        Notification.Show("~r~Chop App:~s~ endereço da struct não confere com esta versão. Abra o menu (" + _menuKey + ") > Procurar endereço.");
+                        Notification.Show("~r~Chop App:~s~ struct address does not match this game build. Open the menu (" + _menuKey + ") > Find address.");
                     }
                     return;
                 }
             }
 
-            // Reescreve sempre (barato) — cobre "carregar save", "novo jogo" e mudanças do app.
+            // Always rewrite (cheap) — covers "load save", "new game" and app changes.
             if (now >= _nextWrite)
             {
                 _nextWrite = now + 1000;
@@ -135,7 +135,7 @@ namespace ChopApp
 
         private void SaveState()
         {
-            try { _sim.Save(_statePath); } catch (Exception ex) { _status = "erro ao salvar: " + ex.Message; }
+            try { _sim.Save(_statePath); } catch (Exception ex) { _status = "save error: " + ex.Message; }
         }
 
         private string GameInfoJson() =>
@@ -144,34 +144,34 @@ namespace ChopApp
         // ------------------------------------------------------------------ menu
         private void BuildMenu()
         {
-            _menu = new NativeMenu("Chop", "App do iFruit (recriado)");
+            _menu = new NativeMenu("Chop", "iFruit app (recreated)");
             _pool.Add(_menu);
 
-            _info = new NativeItem("App no celular", _url + "  PIN " + _pin);
+            _info = new NativeItem("Phone app", _url + "  PIN " + _pin);
             _menu.Add(_info);
 
-            _happy = new NativeSliderItem("Felicidade", "Acima de 66% ele obedece e faz truques.", 100, 50);
+            _happy = new NativeSliderItem("Happiness", "Above 66% he obeys and performs tricks.", 100, 50);
             _happy.ValueChanged += (s, e) => { if (!_refreshing) _sim.Set(st => st.Happiness = _happy.Value); };
             _menu.Add(_happy);
 
-            _tricks = new NativeListItem<string>("Truques aprendidos", Tricks.Names);
+            _tricks = new NativeListItem<string>("Tricks learned", Tricks.Names);
             _tricks.ItemChanged += (s, e) => { if (!_refreshing) _sim.Set(st => st.TrainingLevel = _tricks.SelectedIndex); };
             _menu.Add(_tricks);
 
-            _collar = new NativeListItem<int>("Coleira", Enumerable.Range(0, _sim.CollarCount).ToArray());
+            _collar = new NativeListItem<int>("Collar", Enumerable.Range(0, _sim.CollarCount).ToArray());
             _collar.ItemChanged += (s, e) => { if (!_refreshing) _sim.Set(st => st.Collar = _collar.SelectedItem); };
             _menu.Add(_collar);
 
-            var full = new NativeItem("Deixar tudo no máximo", "Felicidade 100, todos os truques, alimentado e limpo.");
+            var full = new NativeItem("Max everything", "Happiness 100, every trick, fed and clean.");
             full.Activated += (s, e) => _sim.Set(st => { st.Happiness = 100; st.Hunger = 100; st.Cleanliness = 100; st.TrainingLevel = Tricks.Max; });
             _menu.Add(full);
 
-            var scan = new NativeItem("Procurar endereço automaticamente",
-                "Use se a mensagem de offsets inválidos aparecer (outra versão do jogo). Salve o jogo antes.");
+            var scan = new NativeItem("Find address automatically",
+                "Use this if the invalid offsets message appears (different game build). Save your game first.");
             scan.Activated += (s, e) => AutoScan();
             _menu.Add(scan);
 
-            _diag = new NativeItem("Diagnóstico", "Mostra os valores atuais nas globais.");
+            _diag = new NativeItem("Diagnostics", "Shows the current values in the globals.");
             _diag.Activated += (s, e) => Notification.Show(_validated ? _bridge.Debug() : (_bridge.LastError ?? _status));
             _menu.Add(_diag);
         }
@@ -198,12 +198,12 @@ namespace ChopApp
             int from = Settings.GetValue("Scan", "From", 100000);
             int to = Settings.GetValue("Scan", "To", 200000);
             int found = ChopBridge.Scan(from, to);
-            if (found < 0) { Notification.Show("~r~Não achei~s~ (ou achei mais de um). Veja o README para achar pelo script decompilado."); return; }
+            if (found < 0) { Notification.Show("~r~Not found~s~ (or more than one match). See the README to find it in the decompiled scripts."); return; }
             _g.AppBlock = found - _g.SaveGlobal;
             Settings.SetValue("Globals", "AppBlock", _g.AppBlock);
             Settings.Save();
             _validated = false; _warned = false;
-            Notification.Show("~g~Achei~s~ a struct em Global_" + found + ". Salvo no ChopApp.ini.");
+            Notification.Show("~g~Found~s~ the struct at Global_" + found + ". Saved to ChopApp.ini.");
         }
 
         private static string LanIp()
@@ -211,7 +211,7 @@ namespace ChopApp
             foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                if (ni.GetIPProperties().GatewayAddresses.Count == 0) continue; // pula adaptadores virtuais
+                if (ni.GetIPProperties().GatewayAddresses.Count == 0) continue; // skip virtual adapters
                 foreach (var a in ni.GetIPProperties().UnicastAddresses)
                     if (a.Address.AddressFamily == AddressFamily.InterNetwork) return a.Address.ToString();
             }

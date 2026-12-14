@@ -1,5 +1,5 @@
-// ChopCore.cs — estado do Chop + simulação "Tamagotchi" do app iFruit.
-// Sem dependência do GTA: dá para testar fora do jogo.
+// ChopCore.cs — Chop's state + the iFruit app's "Tamagotchi" simulation.
+// No GTA dependency: testable outside the game.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -8,32 +8,32 @@ using System.Text;
 
 namespace ChopApp
 {
-    /// <summary>Truques que o chop.c libera por trainingLevel (Global ...f_254.f_3).</summary>
+    /// <summary>Tricks that chop.c unlocks per trainingLevel (Global ...f_254.f_3).</summary>
     public static class Tricks
     {
         public const int Max = 4;
-        public static readonly string[] Names = { "Nenhum", "Sentar", "Dar a pata", "Implorar", "Carinho" };
+        public static readonly string[] Names = { "None", "Sit", "Paw", "Beg", "Pet" };
     }
 
     public sealed class ChopState
     {
-        // Mesmos nomes/faixas do bloco "dog/saveData" lido pelo social_controller.
-        public float Happiness = 50f;     // 0..100  (>66 feliz, 33..66 ok, <=33 infeliz e recusa truques)
-        public float Hunger = 50f;        // 0..100  (100 = alimentado)
+        // Same names/ranges as the "dog/saveData" block read by social_controller.
+        public float Happiness = 50f;     // 0..100  (>66 happy, 33..66 ok, <=33 unhappy and refuses tricks)
+        public float Hunger = 50f;        // 0..100  (100 = fed)
         public float Cleanliness = 100f;  // 0..100
         public int TrainingLevel = 0;     // 0..4
-        public int Collar = 4;            // índice de textura do componente 3 (padrão do jogo = 4)
+        public int Collar = 4;            // texture index of component 3 (game default = 4)
         public int Credits = 100;
-        public int TrainingProgress = 0;  // 0..100 dentro do nível atual
-        public long LastUpdateUnix;       // relógio real, para o decaimento offline
-        public long Revision;             // muda a cada alteração -> o jogo sabe quando reaplicar
+        public int TrainingProgress = 0;  // 0..100 within the current level
+        public long LastUpdateUnix;       // real clock, for offline decay
+        public long Revision;             // bumped on every change -> the game knows when to reapply
 
         public ChopState Clone() => (ChopState)MemberwiseClone();
     }
 
     public sealed class ChopRules
     {
-        // Padrões do app original (social_controller): -1 de felicidade a cada 450 s.
+        // Original app defaults (social_controller): -1 happiness every 450 s.
         public int HappinessTimerSec = 450;
         public int HappinessDecrement = 1;
         public int HungerTimerSec = 600;
@@ -50,7 +50,7 @@ namespace ChopApp
         public static ActionResult No(string m) => new ActionResult { Ok = false, Message = m };
     }
 
-    /// <summary>Toda a regra do "app". Thread-safe; o servidor HTTP e o script do jogo usam a mesma instância.</summary>
+    /// <summary>All of the "app" rules. Thread-safe; the HTTP server and the game script share one instance.</summary>
     public sealed class ChopSim
     {
         private readonly object _lock = new object();
@@ -59,7 +59,7 @@ namespace ChopApp
         private ChopState _s;
         private readonly HashSet<int> _ownedCollars = new HashSet<int> { 4 };
 
-        public int CollarCount = 16; // o script do jogo atualiza com o nº real de texturas
+        public int CollarCount = 16; // the game script updates this with the real texture count
 
         public ChopSim(ChopState initial, ChopRules rules = null, Func<long> now = null)
         {
@@ -75,7 +75,7 @@ namespace ChopApp
 
         public ChopState Snapshot() { lock (_lock) { Decay(); return _s.Clone(); } }
 
-        /// <summary>Decaimento pelo tempo real (inclusive com o jogo fechado), igual ao app original.</summary>
+        /// <summary>Real-time decay (even with the game closed), like the original app.</summary>
         private void Decay()
         {
             long now = _now();
@@ -84,7 +84,7 @@ namespace ChopApp
             int steps = (int)(dt / _rules.HappinessTimerSec);
             if (steps > 0)
             {
-                // Fome e sujeira aceleram a tristeza (como no app: cuidar errado deixa ele infeliz).
+                // Hunger and dirt speed up sadness (as in the app: poor care makes him unhappy).
                 int mult = (_s.Hunger < 25f ? 2 : 1) + (_s.Cleanliness < 25f ? 1 : 0);
                 _s.Happiness = Clamp(_s.Happiness - steps * _rules.HappinessDecrement * mult);
                 _s.LastUpdateUnix += (long)steps * _rules.HappinessTimerSec;
@@ -107,57 +107,57 @@ namespace ChopApp
                 switch ((action ?? "").ToLowerInvariant())
                 {
                     case "feed":
-                        if (_s.Hunger >= 95f) { r = No("O Chop está cheio. Comer demais deixa ele infeliz."); _s.Happiness = Clamp(_s.Happiness - 3); break; }
+                        if (_s.Hunger >= 95f) { r = No("Chop is full. Overeating makes him unhappy."); _s.Happiness = Clamp(_s.Happiness - 3); break; }
                         _s.Hunger = Clamp(_s.Hunger + 35); _s.Happiness = Clamp(_s.Happiness + 4); _s.Credits += 2;
-                        r = Yes("Nhac! O Chop comeu."); break;
+                        r = Yes("Nom! Chop ate."); break;
                     case "wash":
-                        if (_s.Cleanliness >= 90f) { r = No("Ele já está limpo."); break; }
+                        if (_s.Cleanliness >= 90f) { r = No("He's already clean."); break; }
                         _s.Cleanliness = 100f; _s.Happiness = Clamp(_s.Happiness + 3); _s.Credits += 2;
-                        r = Yes("Chop limpinho."); break;
+                        r = Yes("Chop is squeaky clean."); break;
                     case "pet":
-                        _s.Happiness = Clamp(_s.Happiness + 2); r = Yes("O Chop abanou o rabo."); break;
+                        _s.Happiness = Clamp(_s.Happiness + 2); r = Yes("Chop wagged his tail."); break;
                     case "fetch":
-                        if (_s.Hunger < 15f) { r = No("Ele está com fome demais para brincar."); break; }
+                        if (_s.Hunger < 15f) { r = No("He's too hungry to play."); break; }
                         _s.Happiness = Clamp(_s.Happiness + 8); _s.Hunger = Clamp(_s.Hunger - 8);
                         _s.Cleanliness = Clamp(_s.Cleanliness - 5); _s.Credits += 10;
-                        r = Yes("Buscou a bolinha! +10 créditos"); break;
+                        r = Yes("He fetched the ball! +10 credits"); break;
                     case "walk":
-                        // value = medalha do minigame de passeio no app (0 nada,1 bronze,2 prata,3 ouro)
+                        // value = walk minigame medal (0 none, 1 bronze, 2 silver, 3 gold)
                         int medal = Math.Max(0, Math.Min(3, value));
                         _s.Happiness = Clamp(_s.Happiness + 5 + medal * 4); _s.Hunger = Clamp(_s.Hunger - 12);
                         _s.Cleanliness = Clamp(_s.Cleanliness - 15); _s.Credits += 10 + medal * 15;
-                        r = Yes("Passeio concluído! +" + (10 + medal * 15) + " créditos"); break;
+                        r = Yes("Walk done! +" + (10 + medal * 15) + " credits"); break;
                     case "train":
-                        if (_s.TrainingLevel >= Tricks.Max) { r = No("O Chop já sabe todos os truques."); break; }
-                        if (_s.Happiness <= 66f) { r = No("Ele precisa estar feliz (>66%) para treinar."); break; }
-                        if (_s.Credits < _rules.TrainCost) { r = No("Créditos insuficientes (" + _rules.TrainCost + ")."); break; }
+                        if (_s.TrainingLevel >= Tricks.Max) { r = No("Chop already knows every trick."); break; }
+                        if (_s.Happiness <= 66f) { r = No("He must be happy (>66%) to train."); break; }
+                        if (_s.Credits < _rules.TrainCost) { r = No("Not enough credits (" + _rules.TrainCost + ")."); break; }
                         _s.Credits -= _rules.TrainCost; _s.TrainingProgress += 25; _s.Hunger = Clamp(_s.Hunger - 5);
                         if (_s.TrainingProgress >= 100)
                         {
                             _s.TrainingProgress = 0; _s.TrainingLevel++;
-                            r = Yes("Novo truque: " + Tricks.Names[_s.TrainingLevel] + "!");
+                            r = Yes("New trick: " + Tricks.Names[_s.TrainingLevel] + "!");
                         }
-                        else r = Yes("Treinando " + Tricks.Names[_s.TrainingLevel + 1] + "… " + _s.TrainingProgress + "%");
+                        else r = Yes("Training " + Tricks.Names[_s.TrainingLevel + 1] + "… " + _s.TrainingProgress + "%");
                         break;
                     case "buycollar":
-                        if (value < 0 || value >= CollarCount) { r = No("Coleira inválida."); break; }
-                        if (_ownedCollars.Contains(value)) { _s.Collar = value; r = Yes("Coleira equipada."); break; }
+                        if (value < 0 || value >= CollarCount) { r = No("Invalid collar."); break; }
+                        if (_ownedCollars.Contains(value)) { _s.Collar = value; r = Yes("Collar equipped."); break; }
                         int price = Price(value);
-                        if (_s.Credits < price) { r = No("Créditos insuficientes (" + price + ")."); break; }
+                        if (_s.Credits < price) { r = No("Not enough credits (" + price + ")."); break; }
                         _s.Credits -= price; _ownedCollars.Add(value); _s.Collar = value;
-                        r = Yes("Coleira comprada e equipada."); break;
+                        r = Yes("Collar bought and equipped."); break;
                     case "chopkilled":
-                        // Igual ao original: matar o Chop zera a felicidade.
-                        _s.Happiness = 0f; r = Yes("O Chop se machucou… a felicidade zerou."); break;
+                        // Same as the original: killing Chop resets happiness to zero.
+                        _s.Happiness = 0f; r = Yes("Chop got hurt… happiness dropped to zero."); break;
                     default:
-                        return No("Ação desconhecida: " + action);
+                        return No("Unknown action: " + action);
                 }
                 if (r.Ok || action == "feed") _s.Revision++;
                 return r;
             }
         }
 
-        /// <summary>Edição direta (menu "modo trainer" no jogo).</summary>
+        /// <summary>Direct edit (in-game "trainer mode" menu).</summary>
         public void Set(Action<ChopState> edit)
         {
             lock (_lock)
@@ -178,7 +178,7 @@ namespace ChopApp
         private static ActionResult No(string m) => ActionResult.No(m);
         private static float Clamp(float v) => v < 0f ? 0f : (v > 100f ? 100f : v);
 
-        // ---------- JSON (sem dependências) ----------
+        // ---------- JSON (no dependencies) ----------
         public string ToJson(ChopState s, string extra = null)
         {
             var ci = CultureInfo.InvariantCulture;
@@ -197,7 +197,7 @@ namespace ChopApp
             return sb.Append('}').ToString();
         }
 
-        // ---------- Persistência (key=value) ----------
+        // ---------- Persistence (key=value) ----------
         public void Save(string path)
         {
             var s = Snapshot();

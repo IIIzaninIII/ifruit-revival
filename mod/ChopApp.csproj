@@ -10,7 +10,7 @@
     <Version>1.0.0</Version>
   </PropertyGroup>
   <ItemGroup>
-    <!-- SHVDN e LemonUI já ficam na pasta scripts do jogo: não copiar para a saída -->
+    <!-- SHVDN and LemonUI already live in the game's scripts folder: do not copy to output -->
     <PackageReference Include="ScriptHookVDotNet3" Version="3.6.0" ExcludeAssets="runtime" />
     <PackageReference Include="LemonUI.SHVDN3" Version="2.2.0" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />

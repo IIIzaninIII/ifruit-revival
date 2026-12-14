@@ -1,8 +1,9 @@
-// ChopServer.cs — servidor HTTP mínimo (TcpListener: não precisa de admin nem urlacl).
-// Serve o app companheiro (index.html embutido) e a API:
-//   GET  /api/state                    -> estado JSON
-//   POST /api/action/{nome}?value=N    -> feed | wash | pet | fetch | walk | train | buycollar
-// Toda chamada de API exige o PIN (header X-Chop-Pin ou ?pin=), mostrado no jogo.
+// ChopServer.cs — minimal HTTP server (TcpListener: no admin rights or urlacl needed).
+// Serves the companion app (embedded index.html) and the API:
+//   GET  /api/state                    -> JSON state
+//   POST /api/action/{name}?value=N    -> feed | wash | pet | fetch | walk | train | buycollar
+//   POST /api/cmd/{name}                -> host commands (reset, resetdefault, resume)
+// Every API call requires the PIN (X-Chop-Pin header or ?pin=), shown by the host.
 using System;
 using System.IO;
 using System.Net;
@@ -22,7 +23,7 @@ namespace ChopApp
         private Thread _thread;
         private volatile bool _running;
         private readonly byte[] _page;
-        /// <summary>Comandos extras do host (ex.: reset). Retorna a mensagem, ou null se desconhecido.</summary>
+        /// <summary>Extra host commands (e.g. reset). Returns the message, or null if unknown.</summary>
         public Func<string, string> Command;
 
         public ChopServer(ChopSim sim, string pin, Func<string> gameInfoJson)
@@ -107,14 +108,14 @@ namespace ChopApp
                     {
                         string msg = Command(WebUtility.UrlDecode(path.Substring("/api/cmd/".Length)));
                         bool ok = msg != null;
-                        msg = (msg ?? "comando desconhecido").Replace("\\", "\\\\").Replace("\"", "\\\"");
+                        msg = (msg ?? "unknown command").Replace("\\", "\\\\").Replace("\"", "\\\"");
                         Send(stream, 200, "application/json",
                             _sim.ToJson(_sim.Snapshot(), "\"ok\":" + (ok ? "true" : "false") + ",\"message\":\"" + msg + "\"," + _gameInfo()));
                         return;
                     }
-                    Send(stream, 404, "application/json", "{\"ok\":false,\"message\":\"rota desconhecida\"}");
+                    Send(stream, 404, "application/json", "{\"ok\":false,\"message\":\"unknown route\"}");
                 }
-                catch { /* conexão caiu; ignora */ }
+                catch { /* connection dropped; ignore */ }
             }
         }
 
@@ -148,7 +149,7 @@ namespace ChopApp
                 if (name.EndsWith("index.html"))
                     using (var st = asm.GetManifestResourceStream(name))
                     using (var ms = new MemoryStream()) { st.CopyTo(ms); return ms.ToArray(); }
-            return Encoding.UTF8.GetBytes("<h1>index.html não embutido</h1>");
+            return Encoding.UTF8.GetBytes("<h1>index.html not embedded</h1>");
         }
 
         public void Dispose()

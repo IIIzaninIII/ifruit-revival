@@ -1,11 +1,11 @@
-// MemoryBridge.cs — acessa a struct do app do Chop direto na memória do GTA V (sem ScriptHookV).
+// MemoryBridge.cs — accesses Chop's app struct directly in GTA V's memory (no ScriptHookV).
 //
-// Cada global de script ocupa 8 bytes. A struct do app (SaveGlobal.f_AppBlock) tem uma
-// assinatura fixa, igual na Legacy e na Enhanced (main.c): os slots +0, +130, +273 e +277 valem 3
-// (tamanhos de arrays). A partir dela:
-//   +254 felicidade (float)  +255 limpeza (float)  +256 fome (float)
-//   +257 truques (int)       +258 coleira (int)    +259 dados válidos (int)
-//   +263 usou o app (int)
+// Each script global is 8 bytes. The app struct (SaveGlobal.f_AppBlock) has a fixed
+// signature, identical in Legacy and Enhanced (main.c): slots +0, +130, +273 and +277 hold 3
+// (array sizes). From its base:
+//   +254 happiness (float)    +255 cleanliness (float)  +256 hunger (float)
+//   +257 tricks (int)         +258 collar (int)         +259 data valid (int)
+//   +263 used app (int)
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -36,7 +36,7 @@ namespace ChopApp
 
         IntPtr _h = IntPtr.Zero;
         public Process Game { get; private set; }
-        public long StructAddr { get; private set; }   // endereço do slot +0
+        public long StructAddr { get; private set; }   // address of slot +0
         public string LastError { get; private set; }
 
         public bool Attached => _h != IntPtr.Zero && Game != null && !Game.HasExited;
@@ -53,13 +53,13 @@ namespace ChopApp
                 _h = OpenProcess(PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION, false, Game.Id);
                 if (_h == IntPtr.Zero)
                 {
-                    LastError = "Sem permissão para abrir o processo (erro " + Marshal.GetLastWin32Error() +
-                                "). BattlEye ligado? Ou rode este programa como administrador.";
+                    LastError = "No permission to open the process (error " + Marshal.GetLastWin32Error() +
+                                "). Is BattlEye on? Or run this program as administrator.";
                     Game = null; return false;
                 }
                 return true;
             }
-            LastError = "GTA V não está aberto.";
+            LastError = "GTA V is not running.";
             return false;
         }
 
@@ -93,7 +93,7 @@ namespace ChopApp
                    ValuesOk(ReadF(Slot(254)), ReadI32(Slot(257)), ReadI32(Slot(258)), ReadI32(Slot(259)), ReadI32(Slot(263)));
         }
 
-        /// <summary>Varre a memória privada RW do jogo procurando a assinatura. Retorna quantos candidatos achou.</summary>
+        /// <summary>Scans the game's private RW memory for the signature. Returns how many candidates were found.</summary>
         public int Scan(Action<string> log)
         {
             StructAddr = 0;
@@ -113,15 +113,15 @@ namespace ChopApp
                 }
                 addr = baseA + size;
             }
-            log?.Invoke($"Varredura: {scanned / (1024 * 1024)} MB em {sw.ElapsedMilliseconds} ms, {hits.Count} candidato(s).");
+            log?.Invoke($"Scan: {scanned / (1024 * 1024)} MB in {sw.ElapsedMilliseconds} ms, {hits.Count} candidate(s).");
 
-            // Os blocos de globais do jogo são alocações grandes (>= 2 MB); cópias temporárias em pilhas de script, não.
+            // The game's global blocks are large allocations (>= 2 MB); temporary copies on script stacks are not.
             var good = hits.FindAll(x => x.regionSize >= 0x200000);
             if (good.Count == 0) good = hits;
             if (good.Count >= 1)
             {
                 StructAddr = good[0].addr;
-                if (good.Count > 1) log?.Invoke("Aviso: mais de um candidato; usando o primeiro em 0x" + StructAddr.ToString("X"));
+                if (good.Count > 1) log?.Invoke("Warning: more than one candidate; using the first at 0x" + StructAddr.ToString("X"));
             }
             return good.Count;
         }
@@ -159,7 +159,7 @@ namespace ChopApp
                    WriteI32(Slot(259), 1) & WriteI32(Slot(263), 1);
         }
 
-        /// <summary>Valores crus do jogo (para guardar/restaurar o estado original).</summary>
+        /// <summary>Raw game values (to back up/restore the original state).</summary>
         public sealed class Raw
         {
             public float Happiness, Cleanliness, Hunger; public int Training, Collar, Valid, UsedApp;
@@ -173,7 +173,7 @@ namespace ChopApp
                 return new Raw { Happiness = float.Parse(p[0], ci), Cleanliness = float.Parse(p[1], ci), Hunger = float.Parse(p[2], ci),
                     Training = int.Parse(p[3]), Collar = int.Parse(p[4]), Valid = int.Parse(p[5]), UsedApp = int.Parse(p[6]) };
             }
-            // Estado de um save novo sem o app (main.c): tudo zerado, coleira 4.
+            // State of a fresh save that never used the app (main.c): all zero, collar 4.
             public static Raw GameDefault() => new Raw { Collar = 4 };
         }
 
@@ -192,7 +192,7 @@ namespace ChopApp
         }
 
         public string Debug() =>
-            $"0x{StructAddr:X}: felicidade={ReadF(Slot(254)):0.#} truques={ReadI32(Slot(257))} coleira={ReadI32(Slot(258))} " +
-            $"válido={ReadI32(Slot(259))} usouApp={ReadI32(Slot(263))}";
+            $"0x{StructAddr:X}: happiness={ReadF(Slot(254)):0.#} tricks={ReadI32(Slot(257))} collar={ReadI32(Slot(258))} " +
+            $"valid={ReadI32(Slot(259))} usedApp={ReadI32(Slot(263))}";
     }
 }
