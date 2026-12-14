@@ -147,6 +147,42 @@ Otherwise it starts the Play downloader, which will fail (app delisted, re-signe
 **Warning:** a `main`/`patch` file with the wrong version or size is **deleted** by the app. Keep a
 copy elsewhere. The OBB holds the UI/art; the app cannot run without it.
 
+### OBB we actually have (from 1.10.40.4)
+
+Files in `binaries/` (not in Git):
+
+| File | Size | SHA-256 |
+|---|---|---|
+| `iFruit_1.10.40.4.apk` | 22 762 194 | `50113cf5a13d600511dd3643ab025341a64dbd725f919105cfa7f72f68113875` |
+| `main.98.com.rockstargames.ifruit.obb` | 131 418 876 | `2939d44c04d8d3f7a01fc519cc436cf903c7f896d8417527069d532fafd39996` |
+| `patch.143.com.rockstargames.ifruit.obb` | 192 | `9de016887970f50f410d8ae6a72751a4e4fae14df2f122dc4f378fe8481a03c9` (placeholder: one `PlaceHolder.txt`) |
+
+Findings:
+
+* **`main.98` has exactly the size 1.11.44.3 expects for `main.145` (131 418 876 bytes).** The
+  1.10.40.4 version table (`DEFINES.OBBS`) shows the main OBB was re-published several times with
+  the same size; the 98 → 145 bump looks like a re-upload of the same archive. Renamed to
+  `main.145.com.rockstargames.ifruit.obb` it passes the 1.11 size check.
+* It is a plain (uncompressed-index) ZIP: 2 585 files, `assets/audio` (1 515), `assets/images`
+  (1 019), `assets/json` (37), fonts and XML.
+* `patch.143` is a 192-byte placeholder. 1.11.44.3 wants a real `patch.145` of 170 282 bytes whose
+  content is unknown. Both versions' native libraries reference the same asset manifests
+  (`packedAssetList`, `iFruitAssets`, `socialClubAssets`, `chopImages`, plus `images.json`/`audio.json`
+  which are in neither OBB), and no asset name exists only in 1.11. So the patch most likely holds a
+  few updated images/JSON; missing them should give cosmetic gaps at worst. Unconfirmed until it runs.
+* **1.10.40.4 itself** matches this OBB perfectly but is **32-bit only** (`armeabi`, `armeabi-v7a`),
+  targetSdk 21, signed 2015. Many current arm64 phones no longer run 32-bit apps at all, and
+  Android 14+ refuses targetSdk < 23 unless installed with `adb install --bypass-low-target-sdk-block`.
+
+### Options
+
+| Option | What is needed | Risk |
+|---|---|---|
+| **A. 1.11.44.3 + `main.98` renamed to `main.145`** (recommended) | smali: make `andFile.checkObbFiles()` accept a missing patch (or the 192-byte placeholder renamed `patch.145`, by changing `170282` → `192`) | Whatever `patch.145` added is missing (likely cosmetic) |
+| B. 1.10.40.4 with its own OBB | Phone must list `armeabi-v7a` in `ro.product.cpu.abilist`; `--bypass-low-target-sdk-block`; same network patch in its `andHttp` | Phone may not run 32-bit; older Social Club protocol version |
+
+Check the phone first: `adb shell getprop ro.product.cpu.abilist` and `adb shell getconf PAGE_SIZE`.
+
 ## Android 17 compatibility notes
 
 * targetSdk 28 should still install (the hard floor is lower), possibly with an "old app" warning.
@@ -184,7 +220,7 @@ DNS + own-CA setup needs a trusted system CA (root on Android 14+) plus a re-sig
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| **No OBB available** | App cannot start | Recover `main.145`/`patch.145` from an old device/backup; nothing else replaces it |
+| OBB is from 1.10.40.4 (`main.98`, placeholder patch) | Possible missing `patch.145` assets | Option A below; real `patch.145` still welcome if found |
 | Wrong OBB gets deleted by the app | Data loss | Keep a copy; verify sizes before pushing |
 | Protocol details inferred from strings | Iteration on the server | Logging patch first, then implement routes from real traffic |
 | Unconfirmed body hashing/signing (MD5/SHA-1 refs) | Server may need to accept/ignore extra fields | Observe in logs; we control the server, so no validation is needed |
