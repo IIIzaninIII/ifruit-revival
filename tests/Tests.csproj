@@ -3,5 +3,10 @@
   <ItemGroup>
     <Compile Include="../shared/*.cs" />
     <EmbeddedResource Include="../web/index.html" LogicalName="index.html" />
+    <EmbeddedResource Include="../shared/ros-static/Titles/gta5ifruit/pcros/v3_appconfig_and.xml" LogicalName="ros-static/Titles/gta5ifruit/pcros/v3_appconfig_and.xml" />
+    <EmbeddedResource Include="../shared/ros-static/Titles/gta5ifruit/pcros/v3_dlc_packages.json" LogicalName="ros-static/Titles/gta5ifruit/pcros/v3_dlc_packages.json" />
+    <EmbeddedResource Include="../shared/ros-static/Titles/gta5ifruit/pcros/localisation/v3_pt.json" LogicalName="ros-static/Titles/gta5ifruit/pcros/localisation/v3_pt.json" />
+    <EmbeddedResource Include="../shared/ros-static/global/sc/countries/pt.xml" LogicalName="ros-static/global/sc/countries/pt.xml" />
+    <EmbeddedResource Include="../shared/ros-static/global/sc/countries/en.xml" LogicalName="ros-static/global/sc/countries/en.xml" />
   </ItemGroup>
 </Project>

@@ -71,10 +71,12 @@ PATCHES = [
     ("smali/com/rockstargames/ifruit/StartupActivity.smali",
      "invoke-static {p0, p1}, Landroid/support/v4/content/ContextCompat;->checkSelfPermission(Landroid/content/Context;Ljava/lang/String;)I\n\n    move-result v0\n",
      "invoke-static {p0, p1}, Landroid/support/v4/content/ContextCompat;->checkSelfPermission(Landroid/content/Context;Ljava/lang/String;)I\n\n    move-result v0\n\n    const/4 v0, 0x0\n"),
-    # 5. Manifest: allow plain HTTP to the PC, allow `adb shell run-as`.
+    # 5. Manifest: cleartext HTTP, run-as, disable heap pointer tagging (Android 12+
+    #    MTE/TBI breaks this 2019 .so's refcounted views → Scudo abort on login).
     ("AndroidManifest.xml",
      '<application android:allowBackup="true"',
-     '<application android:usesCleartextTraffic="true" android:debuggable="true" android:allowBackup="true"'),
+     '<application android:usesCleartextTraffic="true" android:debuggable="true" '
+     'android:allowNativeHeapPointerTagging="false" android:allowBackup="true"'),
 ]
 
 
@@ -120,6 +122,10 @@ def apply_patches():
     os.makedirs(dst, exist_ok=True)
     shutil.copy(os.path.join(ROOT, "apk", "smali", "com", "choprevival", "Redirect.smali"), dst)
     print("added smali/com/choprevival/Redirect.smali")
+
+    # Native: soften Release→destroy (Scudo double-free on login text fields).
+    so = os.path.join(WORK, "lib", "arm64-v8a", "libifruit.so")
+    run([sys.executable, os.path.join(ROOT, "apk", "patch_libifruit.py"), so])
 
 
 def ensure_keystore():

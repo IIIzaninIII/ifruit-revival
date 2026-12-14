@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -119,11 +120,58 @@ namespace ChopApp
             if (pl.Contains("/clans.asmx/"))
                 return RosResponse.Ok("<Clans Count=\"0\" />");
 
+            // ---- cloud static assets (Titles/…, global/sc/countries/…) ----
+            if (pl.Contains("/titles/") || pl.Contains("/global/"))
+                return CloudStatic(r);
+
             // ---- cloud files (members/...) ----
             if (pl.Contains("/members/"))
                 return Cloud(r, form);
 
             return RosResponse.Error("DoesNotExist", null, 404);
+        }
+
+        /// <summary>Serves captured Rockstar CDN files (embedded ros-static/* or dataDir override).</summary>
+        private RosResponse CloudStatic(RosRequest r)
+        {
+            string path = r.Path.Replace('\\', '/');
+            int titles = path.IndexOf("/Titles/", StringComparison.OrdinalIgnoreCase);
+            int global = path.IndexOf("/global/", StringComparison.OrdinalIgnoreCase);
+            int idx = titles >= 0 ? titles : global;
+            if (idx < 0) return RosResponse.Error("DoesNotExist", null, 404);
+            string rel = path.Substring(idx + 1).TrimStart('/'); // Titles/... or global/...
+            if (rel.Contains("..") || rel.IndexOf(':') >= 0) return RosResponse.Error("DoesNotExist", null, 404);
+
+            byte[] data = LoadEmbeddedStatic(rel);
+            if (data == null)
+            {
+                string disk = Path.Combine(_dir, "ros-static", rel.Replace('/', Path.DirectorySeparatorChar));
+                if (File.Exists(disk)) data = File.ReadAllBytes(disk);
+            }
+            if (data == null) return RosResponse.Error("DoesNotExist", null, 404);
+
+            string ct = rel.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ? "text/xml" :
+                        rel.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? "application/json" :
+                        "application/octet-stream";
+            return new RosResponse { Code = 200, ContentType = ct, Body = data };
+        }
+
+        private static byte[] LoadEmbeddedStatic(string rel)
+        {
+            string logical = "ros-static/" + rel.Replace('\\', '/');
+            var asm = Assembly.GetExecutingAssembly();
+            foreach (var name in asm.GetManifestResourceNames())
+            {
+                if (!name.EndsWith(logical, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(name, logical, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                using (var st = asm.GetManifestResourceStream(name))
+                {
+                    if (st == null) return null;
+                    using (var ms = new MemoryStream()) { st.CopyTo(ms); return ms.ToArray(); }
+                }
+            }
+            return null;
         }
 
         // ---------- cloud ----------

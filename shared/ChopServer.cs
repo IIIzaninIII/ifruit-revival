@@ -106,7 +106,7 @@ namespace ChopApp
                             var rr = new RosRequest { Method = method, Host = host, Path = slash < 0 ? "/" : path.Substring(slash),
                                                       Query = query, Headers = headers, Body = body };
                             var resp = Ros.Handle(rr);
-                            Send(stream, resp.Code, resp.ContentType, resp.Body);
+                            Send(stream, resp.Code, resp.ContentType, resp.Body, writeBody: method != "HEAD");
                             return;
                         }
                     }
@@ -161,15 +161,16 @@ namespace ChopApp
 
         private static void Send(Stream s, int code, string type, string body) => Send(s, code, type, Encoding.UTF8.GetBytes(body));
 
-        private static void Send(Stream s, int code, string type, byte[] body)
+        private static void Send(Stream s, int code, string type, byte[] body, bool writeBody = true)
         {
             string status = code == 200 ? "OK" : code == 401 ? "Unauthorized" : code == 404 ? "Not Found" :
                             code == 500 ? "Internal Server Error" : "Bad Request";
             string head = "HTTP/1.1 " + code + " " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: " + body.Length +
+                          "\r\nDate: " + DateTime.UtcNow.ToString("r") +
                           "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
             var h = Encoding.ASCII.GetBytes(head);
             s.Write(h, 0, h.Length);
-            s.Write(body, 0, body.Length);
+            if (writeBody && body.Length > 0) s.Write(body, 0, body.Length);
             s.Flush();
         }
 

@@ -13,7 +13,8 @@ Nothing from the APK/OBB is committed. `build.py` patches the user's own copy in
 | `com/rockstargames/hal/andHttp.log`, `PresenceConnection.pLog` | empty stubs now log to logcat (tag `ChopRevival`) |
 | `com/rockstargames/hal/andFile` | expected `patch.145` size 170282 → 192 (the placeholder we have) |
 | `com/rockstargames/ifruit/StartupActivity` | storage-permission result forced to "granted" |
-| `AndroidManifest.xml` | `usesCleartextTraffic="true"`, `debuggable="true"` |
+| `AndroidManifest.xml` | `usesCleartextTraffic`, `debuggable`, `allowNativeHeapPointerTagging=false` |
+| `lib/arm64-v8a/libifruit.so` | Release never requests destroy (avoids Scudo double-free on Android 17 login UI) |
 | new `com/choprevival/Redirect` ([smali](smali/com/choprevival/Redirect.smali)) | reads `server.txt`, rewrites `http(s)://X.rockstargames.com/...` → `<server>/X.rockstargames.com/...` |
 
 The app is re-signed with a local key (`binaries/chop-revival.keystore`, created on the first build;
@@ -32,49 +33,54 @@ Output in `binaries/out/`: `ifruit-chop-revival.apk`, `main.145…obb`, `patch.1
 
 ## Install on the phone
 
-USB debugging on, phone connected (`adb devices` lists it). Uninstall any older iFruit first
-(different signature).
+USB debugging on, phone connected (`adb devices` lists it). If more than one device is listed, set
+`$env:ANDROID_SERIAL = "…"`.
+
+**Always uninstall first** when the signing key or package data may differ (`adb install -r` fails on
+signature mismatch and leaves a half-updated debug build):
 
 ```powershell
-adb install -r binaries/out/ifruit-chop-revival.apk
+adb uninstall com.rockstargames.ifruit
+adb install binaries/out/ifruit-chop-revival.apk
 ```
 
-```powershell
-adb shell mkdir -p /sdcard/Android/obb/com.rockstargames.ifruit
-```
+### OBB (Android 11+)
+
+The OBB directory must be owned by the app. Creating it with plain `adb shell mkdir` / `adb push`
+as `shell` makes the files unreadable; the app then deletes or ignores them.
 
 ```powershell
+adb shell "run-as com.rockstargames.ifruit mkdir -p /sdcard/Android/obb/com.rockstargames.ifruit"
 adb push binaries/out/main.145.com.rockstargames.ifruit.obb binaries/out/patch.145.com.rockstargames.ifruit.obb /sdcard/Android/obb/com.rockstargames.ifruit/
+adb shell "run-as com.rockstargames.ifruit sh -c 'chmod 666 /sdcard/Android/obb/com.rockstargames.ifruit/*'"
 ```
 
-Open iFruit once and close it (so Android creates the app's own `files` folder), then point the app
-at the PC (the external program prints the exact address at start-up):
+(`run-as` works because the build sets `android:debuggable="true"`.)
+
+### Point the app at the PC
+
+The external program prints the listen address at start-up (example `http://192.168.15.100:8765`):
 
 ```powershell
-adb shell "echo http://192.168.0.10:8765 > /sdcard/Android/data/com.rockstargames.ifruit/files/server.txt"
-```
-
-If `adb shell` cannot write there on your Android version, use the debuggable build instead:
-
-```powershell
-adb shell "run-as com.rockstargames.ifruit sh -c 'echo http://192.168.0.10:8765 > /sdcard/Android/data/com.rockstargames.ifruit/files/server.txt'"
+adb shell "run-as com.rockstargames.ifruit sh -c 'echo http://192.168.15.100:8765 > /sdcard/Android/data/com.rockstargames.ifruit/files/server.txt'"
 ```
 
 ## Use
 
-1. Start `ChopAppExternal.exe` on the PC (port 8765; allow it through the Windows firewall on private
+1. Start `ChopApp.exe` on the PC (port 8765; allow it through the Windows firewall on private
    networks).
 2. Open iFruit, log in to "Social Club" with any e-mail and the **PIN** shown by the program as the
    password.
 3. Everything the app sends is in `ros-log.txt` next to the program; uploaded cloud files are in
-   `cloud/`.
+   `cloud/`. Title assets (`v3_appconfig_and.xml`, `v3_dlc_packages.json`, localisation) are served
+   from embedded copies under `shared/ros-static/`.
 
 ## Debug
 
 ```powershell
-adb logcat -s ChopRevival:I StartupActivity:I andFile:I HAL:E AndroidRuntime:E
+adb logcat -s ChopRevival:I StartupActivity:I andFile:I HAL:E AndroidRuntime:E DEBUG:F
 ```
 
 First-run checklist: `server = http://…` appears (server.txt read); `URL https://… -> http://…`
-lines appear; the PC console shows `iFruit POST …/auth.asmx/CreateTicketSc3 -> 200`. Anything
-answered with 404 in `ros-log.txt` is a route still to implement.
+lines appear; the PC console shows `iFruit … -> 200` for Titles and later
+`CreateTicketSc3 -> 200`. Anything answered with 404 in `ros-log.txt` is a route still to implement.
