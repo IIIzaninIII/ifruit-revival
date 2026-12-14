@@ -123,7 +123,7 @@ namespace ChopApp
 
                     if (method == "GET" && path == "/api/state")
                     {
-                        Send(stream, 200, "application/json", _sim.ToJson(_sim.Snapshot(), _gameInfo()));
+                        Send(stream, 200, "application/json", _sim.ToJson(_sim.Snapshot(), Extra()));
                         return;
                     }
                     if (method == "POST" && path == "/api/set")
@@ -132,7 +132,7 @@ namespace ChopApp
                         bool ok = msg != null;
                         Send(stream, 200, "application/json",
                             _sim.ToJson(_sim.Snapshot(), "\"ok\":" + (ok ? "true" : "false") + ",\"message\":\"" +
-                                        (ok ? msg : "Nothing to change.") + "\"," + _gameInfo()));
+                                        (ok ? msg : "Nothing to change.") + "\"," + Extra()));
                         return;
                     }
                     if (method == "POST" && path.StartsWith("/api/cmd/") && Command != null)
@@ -141,13 +141,19 @@ namespace ChopApp
                         bool ok = msg != null;
                         msg = (msg ?? "unknown command").Replace("\\", "\\\\").Replace("\"", "\\\"");
                         Send(stream, 200, "application/json",
-                            _sim.ToJson(_sim.Snapshot(), "\"ok\":" + (ok ? "true" : "false") + ",\"message\":\"" + msg + "\"," + _gameInfo()));
+                            _sim.ToJson(_sim.Snapshot(), "\"ok\":" + (ok ? "true" : "false") + ",\"message\":\"" + msg + "\"," + Extra()));
                         return;
                     }
                     Send(stream, 404, "application/json", "{\"ok\":false,\"message\":\"unknown route\"}");
                 }
                 catch { /* connection dropped; ignore */ }
             }
+        }
+
+        private string Extra()
+        {
+            string app = Ros?.AppSaveJson();
+            return app == null ? _gameInfo() : _gameInfo() + "," + app;
         }
 
         /// <summary>Manual edit from the web page. Values are clamped by ChopSim.Set.</summary>

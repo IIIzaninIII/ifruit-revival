@@ -15,6 +15,21 @@ namespace ChopApp
         public static readonly string[] Names = { "None", "Sit", "Paw", "Beg", "Pet" };
     }
 
+    /// <summary>
+    /// Chop's collars, indexed by the game texture (component 3) that the "collar" key holds.
+    /// From libifruit: the app lists them as green, brown, black, white, pink, gold and maps that
+    /// order to textures 4, 0, 1, 2, 5, 3. Colors are sampled from the app's collar sprites.
+    /// </summary>
+    public static class Collars
+    {
+        public const int Count = 6;
+        public const int Default = 4;
+        public static readonly string[] Names = { "Brown", "Black", "White", "Gold", "Green", "Pink" };
+        public static readonly string[] Colors = { "#8a5a3c", "#26221f", "#ddd6c8", "#d19a1e", "#2f7a2a", "#d04fa8" };
+        public static string Name(int texture) =>
+            texture >= 0 && texture < Count ? Names[texture] : "Texture " + texture;
+    }
+
     public sealed class ChopState
     {
         // Same names/ranges as the "dog/saveData" block read by social_controller.
@@ -59,7 +74,7 @@ namespace ChopApp
         private ChopState _s;
         private readonly HashSet<int> _ownedCollars = new HashSet<int> { 4 };
 
-        public int CollarCount = 16; // the game script updates this with the real texture count
+        public int CollarCount = Collars.Count; // the game script updates this with the real texture count
 
         public ChopSim(ChopState initial, ChopRules rules = null, Func<long> now = null)
         {
@@ -190,6 +205,10 @@ namespace ChopApp
             sb.Append("\"owned\":[").Append(string.Join(",", OwnedCollars)).Append("],");
             sb.Append("\"prices\":[");
             for (int i = 0; i < CollarCount; i++) sb.Append(i > 0 ? "," : "").Append(Price(i));
+            sb.Append("],\"collarNames\":[");
+            for (int i = 0; i < CollarCount; i++) sb.Append(i > 0 ? "," : "").Append('"').Append(Collars.Name(i)).Append('"');
+            sb.Append("],\"collarColors\":[");
+            for (int i = 0; i < CollarCount; i++) sb.Append(i > 0 ? "," : "").Append('"').Append(i < Collars.Count ? Collars.Colors[i] : "#5b6b80").Append('"');
             sb.Append("],\"tricks\":[");
             for (int i = 0; i <= Tricks.Max; i++) sb.Append(i > 0 ? "," : "").Append('"').Append(Tricks.Names[i]).Append('"');
             sb.Append(']');

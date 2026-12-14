@@ -6,11 +6,11 @@ var r=sim.Do("train"); Check(r.Ok && sim.Snapshot().TrainingProgress==25, "train
 for(int i=0;i<3;i++) sim.Do("train"); Check(sim.Snapshot().TrainingLevel==1, "level up after 4 trainings");
 sim.Set(x=>x.Happiness=50); Check(!sim.Do("train").Ok, "refuses training when not >66");
 var c0=sim.Snapshot().Credits; r=sim.Do("buycollar",15); Check(r.Ok && sim.Snapshot().Collar==15 && sim.Snapshot().Credits==c0-500 || !r.Ok, "collar buy respects credits: "+r.Message);
-sim.Set(x=>x.Credits=1000); Check(sim.Do("buycollar",7).Ok && sim.Snapshot().Collar==7, "buy collar 7");
+sim.Set(x=>x.Credits=1000); Check(sim.Do("buycollar",5).Ok && sim.Snapshot().Collar==5, "buy collar 5");
 Check(sim.Do("buycollar",4).Ok && sim.Snapshot().Credits==sim.Snapshot().Credits, "re-equip owned collar free");
 sim.Do("chopkilled"); Check(sim.Snapshot().Happiness==0, "killed -> happiness 0");
 var path=System.IO.Path.GetTempFileName(); sim.Save(path); var sim2=ChopSim.Load(path,null,()=>t);
-Check(sim2.Snapshot().Collar==4 && sim2.Snapshot().TrainingLevel==1 && System.Linq.Enumerable.Contains(sim2.OwnedCollars,7), "save/load roundtrip");
+Check(sim2.Snapshot().Collar==4 && sim2.Snapshot().TrainingLevel==1 && System.Linq.Enumerable.Contains(sim2.OwnedCollars,5), "save/load roundtrip");
 // servidor
 var srv=new ChopServer(sim2,"4321",()=>"\"game\":{\"status\":\"teste\",\"connected\":true}"); srv.Start(IPAddress.Loopback,18765);
 // ROS emulator (original iFruit app)
@@ -53,6 +53,9 @@ Check(back.StartsWith("200 ") && back.Contains("\"credits\":\"203\"") && back.Co
 string S="http://127.0.0.1:18765/prod.ros.rockstargames.com/cloud/11/cloudservices/members/sc/100000001/GTA5/ifruit/savedata.json?ticket="+Uri.EscapeDataString(tk);
 var sv=Http("GET",S); Check(sv.StartsWith("200 ") && sv.Contains("\"credits\":\"203\"") && sv.Contains("\"hunger\":\"-6\""), "ros: dog upload becomes the app's restore save (unpatched): "+sv);
 Check(Http("GET",C+"?ticket="+Uri.EscapeDataString(tk)).Contains("\"chopSafeHouse\":\"0\""), "ros: game file carries chopSafeHouse");
+var stj=Http("GET","http://127.0.0.1:18765/api/state?pin=4321");
+Check(stj.Contains("\"app\":{\"receivedAt\":"+t) && stj.Contains("\"credits\":\"203\"") && stj.Contains("\"hunger\":\"-6\""), "api: state carries the app's last save");
+var ros2=new RosEmulator(sim2,"4321",rosDir,null,()=>t); Check(ros2.AppSaveJson()!=null && ros2.AppSaveJson().Contains("\"credits\":\"203\""), "ros: app save reloaded after restart");
 Check(Http("POST",B+"Presence.asmx/WaitMessage","x=1").StartsWith("200"), "ros: presence answers");
 Check(Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/titles/whatever.xml").StartsWith("404"), "ros: unknown route 404");
 var cfg=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/v3_appconfig_and.xml");

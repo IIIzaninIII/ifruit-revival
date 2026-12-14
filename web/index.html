@@ -55,6 +55,18 @@
   .field input[type=range]{width:100%;accent-color:var(--warn)}
   .field input.num,.field select{font:inherit;font-size:15px;letter-spacing:0;width:100%;padding:6px;margin:0;border-radius:8px;border:1px solid var(--line);background:#0c0f13;color:var(--txt);text-align:center}
   .editing{border-color:var(--warn)}
+  .sw.sel{outline:2px solid var(--warn)}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px}
+  .kv dt{color:var(--mut)}
+  .kv dd{margin:0;text-align:right}
+  .stages{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+  .stage{background:#0c0f13;border-radius:10px;padding:8px;text-align:center;font-size:13px}
+  .stage b{display:block;font-size:16px;margin-top:2px}
+  .stage.locked{opacity:.45}
+  .dots{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .dot{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--mut)}
+  .dot i{width:12px;height:12px;border-radius:50%;border:1px solid #0006;display:inline-block}
+  .dot.off{opacity:.3}
   .muted{color:var(--mut);font-size:13px}
 </style>
 </head>
@@ -97,6 +109,15 @@
         <div class="muted" id="collarTxt"></div></div>
     </section>
 
+    <section class="card" id="appCard" hidden>
+      <h2>iFruit app data <span class="muted" id="appWhen" style="text-transform:none;letter-spacing:0"></span></h2>
+      <div class="bar"><label><span>Drink</span><span id="dV"></span></label><div class="track"><div class="fill" id="dB"></div></div></div>
+      <h2 style="margin-top:14px">Walks</h2>
+      <div class="stages" id="stages"></div>
+      <dl class="kv" id="appKv"></dl>
+      <p class="muted">Read only: this is the last save the app sent. Stage names follow the app's order (Park, Street, Beach); the medal thresholds are not known yet.</p>
+    </section>
+
     <section class="card" id="editCard">
       <div style="display:flex;align-items:center;gap:10px">
         <h2 style="flex:1;margin:0">Manual edit</h2>
@@ -109,7 +130,7 @@
         <div class="field"><label>Food</label><input type="range" min="0" max="100" id="eHunger" oninput="$('nHunger').value=this.value"><input class="num" type="number" min="0" max="100" id="nHunger" oninput="$('eHunger').value=this.value"></div>
         <div class="field"><label>Cleanliness</label><input type="range" min="0" max="100" id="eCleanliness" oninput="$('nCleanliness').value=this.value"><input class="num" type="number" min="0" max="100" id="nCleanliness" oninput="$('eCleanliness').value=this.value"></div>
         <div class="field"><label>Tricks</label><select id="eTraining" style="grid-column:span 2"></select></div>
-        <div class="field"><label>Collar #</label><input class="num" type="number" min="0" id="eCollar" style="grid-column:span 2"></div>
+        <div class="field" style="align-items:start"><label style="padding-top:8px">Collar</label><div class="shop" id="eCollar" style="grid-column:span 2;grid-template-columns:repeat(3,1fr)"></div></div>
         <div class="field"><label>Credits</label><input class="num" type="number" min="0" id="eCredits" style="grid-column:span 2"></div>
         <div class="grid" style="grid-template-columns:1fr 1fr">
           <button onclick="fillEditor(S)">Undo changes</button>
@@ -134,7 +155,9 @@
 <script>
 let PIN = null, S = null;
 const store = { get(k){ try{return localStorage.getItem(k)}catch(e){return null} }, set(k,v){ try{localStorage.setItem(k,v)}catch(e){} } };
-const COLORS = ['#d23b3b','#e07b2a','#e8c547','#3fb24f','#7a4b2a','#2f7de1','#7b4ae0','#e05aa8','#111','#eee','#20b8b0','#8bd13b','#c0c0c0','#5b6b80','#d4af37','#9b1c1c'];
+let COLLAR = 0;
+const collarColor = (s,i) => (s.collarColors||[])[i] || '#5b6b80';
+const collarName = (s,i) => (s.collarNames||[])[i] || ('Texture ' + i);
 
 const $ = id => document.getElementById(id);
 function toast(msg, bad){ const t=$('toast'); t.textContent=msg; t.className=bad?'bad show':'show'; clearTimeout(t._h); t._h=setTimeout(()=>t.className=bad?'bad':'',2600); }
@@ -166,13 +189,20 @@ function fillEditor(s){
   for (const [k,v] of [['Happiness',s.happiness],['Hunger',s.hunger],['Cleanliness',s.cleanliness]]) { $('e'+k).value = $('n'+k).value = Math.round(v); }
   $('eTraining').innerHTML = s.tricks.map((t,i)=>`<option value="${i}">${i} — ${i===0?'none':s.tricks.slice(1,i+1).join(', ')}</option>`).join('');
   $('eTraining').value = s.trainingLevel;
-  $('eCollar').max = s.collarCount-1; $('eCollar').value = s.collar;
+  pickCollar(s.collar, s);
   $('eCredits').value = s.credits;
+}
+function pickCollar(i, s){
+  s = s || S; COLLAR = i;
+  let html='';
+  for (let c=0;c<s.collarCount;c++)
+    html += `<button type="button" class="sw ${c===i?'sel':''}" onclick="pickCollar(${c})"><i style="background:${collarColor(s,c)}"></i>${collarName(s,c)}<br><span class="muted">#${c}</span></button>`;
+  $('eCollar').innerHTML = html;
 }
 async function saveEdit(){
   if (!EDIT) return;
   const q = new URLSearchParams({ happiness:$('nHappiness').value, hunger:$('nHunger').value, cleanliness:$('nCleanliness').value,
-                                  trainingLevel:$('eTraining').value, collar:$('eCollar').value, credits:$('eCredits').value });
+                                  trainingLevel:$('eTraining').value, collar:COLLAR, credits:$('eCredits').value });
   try { const r = await api('/api/set?'+q, 'POST'); render(r); fillEditor(r); toast(r.message, !r.ok); }
   catch(e){ if(e.message!=='pin') toast('No connection to the game.',true); }
 }
@@ -196,7 +226,7 @@ function render(s){
   $('mood').textContent = h>66 ? 'Happy 😄' : h>33 ? 'Okay 🙂' : 'Sad 😞';
   $('moodHint').textContent = h>66 ? 'Obeys and performs every trick he knows.' : h>33 ? 'Obeys, but won\'t do tricks yet.' : 'Refuses tricks in game.';
   $('credits').textContent = s.credits + ' credits';
-  $('collarSw').style.background = COLORS[s.collar % COLORS.length];
+  $('collarSw').style.background = collarColor(s, s.collar);
   const g = s.game || {};
   $('game').textContent = g.connected ? 'game connected' : ('game: ' + (g.status||'offline'));
   $('game').className = 'pill' + (g.connected && !g.paused ? ' on' : '');
@@ -206,8 +236,45 @@ function render(s){
   if (g.hasOriginal === false) $('resetInfo').textContent = 'Original values were not saved (the game already had ChopApp values). Use "Game defaults".';
 
   $('tricks').innerHTML = s.tricks.slice(1).map((t,i)=>`<span class="trick ${i+1<=s.trainingLevel?'got':''}">${i+1<=s.trainingLevel?'✓':'🔒'} ${t}</span>`).join('');
-  $('collarBig').style.background = COLORS[s.collar % COLORS.length];
-  $('collarTxt').textContent = 'Texture #' + s.collar + ' (colors are approximate)';
+  $('collarBig').style.background = collarColor(s, s.collar);
+  $('collarTxt').textContent = collarName(s, s.collar) + ' (texture #' + s.collar + ')';
+  renderApp(s);
+}
+
+// Bit b of collarsBitfield -> game texture (libifruit table: texture -> bit = 1,2,3,5,0,4).
+const BIT_TO_TEXTURE = [4,0,1,2,5,3];
+const STAGES = ['Park','Street','Beach'];
+const esc = v => String(v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function ago(sec){ if(sec<90) return 'just now'; if(sec<5400) return Math.round(sec/60)+' min ago'; if(sec<172800) return Math.round(sec/3600)+' h ago'; return Math.round(sec/86400)+' days ago'; }
+function clock(v){ const n=parseInt(v,10); if(isNaN(n)) return '—'; const h=Math.floor(n/3600), m=Math.floor(n%3600/60); return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0'); }
+function renderApp(s){
+  const a = s.app; $('appCard').hidden = !a; if (!a) return;
+  const d = a.data, num = k => { const n = parseFloat(d[k]); return isNaN(n) ? null : n; };
+  $('appWhen').textContent = '— received ' + ago(Date.now()/1000 - a.receivedAt);
+  const drink = num('drink');
+  if (drink == null) { $('dV').textContent='—'; $('dB').style.width='0'; } else bar('d', Math.max(0, Math.min(100, drink)));
+  if (drink != null && drink < 0) $('dV').textContent = Math.round(drink) + ' (thirsty)';
+  const level = num('walking_level') || 1;
+  $('stages').innerHTML = STAGES.map((n,i) => {
+    const hs = d['CHOP_HIGHSCORE_ZONE_' + (i+1)], open = i < level;
+    return `<div class="stage ${open?'':'locked'}">${open?'':'🔒 '}${n}<b>${hs!=null?Number(hs).toLocaleString():'—'}</b><span class="muted">high score</span></div>`;
+  }).join('');
+  const bits = num('collarsBitfield') || 0;
+  const owned = BIT_TO_TEXTURE.map((t,b) => `<span class="dot ${bits & (1<<b) ? '' : 'off'}" title="${esc(collarName(s,t))}"><i style="background:${collarColor(s,t)}"></i>${esc(collarName(s,t))}</span>`).join('');
+  const tutorials = Object.keys(d).filter(k => /Tutorial/.test(k) && d[k] === '1').length;
+  const rows = [
+    ['Credits (app)', d.credits],
+    ['Walk difficulty', d.walking_difficulty],
+    ['Training progress', d.currentTrainingAmount != null ? d.currentTrainingAmount + '%' : null],
+    ['Collars owned', `<div class="dots">${owned}</div>`, true],
+    ['Gold collar', d.gold_collar_unlocked === '1' ? 'unlocked' : 'locked'],
+    ['Food timer', d.food_time_stamp != null ? clock(d.food_time_stamp) : null],
+    ['Drink timer', d.drink_time_stamp != null ? clock(d.drink_time_stamp) : null],
+    ['Walk timer', d.walkies_time_stamp != null ? clock(d.walkies_time_stamp) : null],
+    ['Home (chopSafeHouse)', d.chopSafeHouse],
+    ['Tutorials seen', tutorials],
+  ];
+  $('appKv').innerHTML = rows.filter(r => r[1] != null && r[1] !== '').map(r => `<dt>${r[0]}</dt><dd>${r[2] ? r[1] : esc(r[1])}</dd>`).join('');
 }
 
 async function poll(){ if(!PIN || $('app').hidden) return; try{ render(await api('/api/state')); }catch(e){} }

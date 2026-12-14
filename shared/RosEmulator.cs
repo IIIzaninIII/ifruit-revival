@@ -76,6 +76,65 @@ namespace ChopApp
             _ticketsPath = Path.Combine(_dir, "ros-tickets.txt");
             if (File.Exists(_ticketsPath))
                 foreach (var t in File.ReadAllLines(_ticketsPath)) if (t.Trim().Length > 0) _tickets.Add(t.Trim());
+            LoadAppSave();
+        }
+
+        // ---------- Last save the iFruit app sent (read-only view for the web page) ----------
+        private Dictionary<string, string> _appSave;
+        private long _appSaveAt;
+
+        /// <summary>The app's restore point (ifruit/savedata.json) is always its latest full save.</summary>
+        private void LoadAppSave()
+        {
+            try
+            {
+                FileInfo newest = null;
+                foreach (var f in new DirectoryInfo(Path.Combine(_dir, "cloud")).GetFiles("*_GTA5_ifruit_savedata.json"))
+                    if (newest == null || f.LastWriteTimeUtc > newest.LastWriteTimeUtc) newest = f;
+                if (newest == null) return;
+                string json = File.ReadAllText(newest.FullName, Encoding.UTF8);
+                if (IsAppSave(json)) RememberAppSave(json, new DateTimeOffset(newest.LastWriteTimeUtc).ToUnixTimeSeconds());
+            }
+            catch (Exception e) { _log("could not read the last app save: " + e.Message); }
+        }
+
+        private void RememberAppSave(string json, long at)
+        {
+            int i = json.IndexOf("\"saveData\"", StringComparison.Ordinal);
+            if (i < 0) return;
+            var d = new Dictionary<string, string>();
+            foreach (Match m in Regex.Matches(json.Substring(i), "\"([^\"\\\\]+)\"\\s*:\\s*\"([^\"\\\\]*)\""))
+                d[m.Groups[1].Value] = m.Groups[2].Value;
+            lock (_lock) { _appSave = d; _appSaveAt = at; }
+        }
+
+        /// <summary>JSON member "app":{...} with every key of the app's last save, or null if none yet.</summary>
+        public string AppSaveJson()
+        {
+            Dictionary<string, string> d; long at;
+            lock (_lock) { d = _appSave; at = _appSaveAt; }
+            if (d == null) return null;
+            var sb = new StringBuilder("\"app\":{\"receivedAt\":").Append(at).Append(",\"data\":{");
+            bool first = true;
+            foreach (var kv in d)
+            {
+                if (!first) sb.Append(',');
+                first = false;
+                sb.Append('"').Append(JsonEscape(kv.Key)).Append("\":\"").Append(JsonEscape(kv.Value)).Append('"');
+            }
+            return sb.Append("}}").ToString();
+        }
+
+        private static string JsonEscape(string s)
+        {
+            var sb = new StringBuilder();
+            foreach (char c in s)
+            {
+                if (c == '"' || c == '\\') sb.Append('\\').Append(c);
+                else if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                else sb.Append(c);
+            }
+            return sb.ToString();
         }
 
         public static bool IsRosHost(string host) =>
@@ -264,6 +323,7 @@ namespace ChopApp
                         File.WriteAllBytes(Path.Combine(_dir, "cloud", Sanitize(saveRel)), content);
                     }
                 }
+                if (isDog && !IsGameDogFile(rel) && IsAppSave(upload)) RememberAppSave(upload, _now());
                 if (isDog) ApplyDog(upload);
                 return RosResponse.Ok();
             }
