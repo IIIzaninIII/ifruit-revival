@@ -27,9 +27,13 @@ Check(bad.StartsWith("200 ") && bad.Contains("AuthenticationFailed"), "ros: wron
 var ok=Http("POST",B+"auth.asmx/CreateTicketSc3","email=a%40b.c&password=4321&platformName=android");
 var tk=System.Text.RegularExpressions.Regex.Match(ok,"<Ticket>([^<]+)</Ticket>").Groups[1].Value;
 Check(ok.Contains("<Status>1</Status>") && tk.Length>10, "ros: PIN login returns ticket");
+// Real APK sends an obfuscated body (no plaintext password=); must still get a ticket.
+var opaque=Http("POST",B+"auth.asmx/CreateTicketSc3", "\x00\x01\x02obfuscated-ros-body");
+Check(opaque.Contains("<Status>1</Status>") && opaque.Contains("<Ticket>"), "ros: opaque body still gets ticket");
 Check(Http("POST",B+"socialclub.asmx/GetLinkedAccountInfo","ticket="+tk).Contains("OnlineService=\"pcros\""), "ros: linked PC account");
 string C="http://127.0.0.1:18765/prod.ros.rockstargames.com/cloudservices/members/sc/100000001/GTA5/dog/gamepcros.json";
-Check(Http("GET",C).StartsWith("404"), "ros: no dog file before upload");
+var g0=Http("GET",C+"?ticket="+Uri.EscapeDataString(tk));
+Check(g0.StartsWith("200 ") && g0.Contains("\"ownerID\":\"ChopRevival\"") && g0.Contains("\"usedApp\":\"1\""), "ros: game dog file built from sim: "+g0);
 var mp="--XyZ\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"game.json\"\r\nContent-Type: application/json\r\n\r\n"+
        "{\"saveData\":{\"happiness\":\"90\",\"hunger\":70,\"cleanliness\":60,\"trainingLevel\":3,\"collar\":2,\"time_stamp\":5,\"usedApp\":0}}\r\n--XyZ--\r\n";
 Check(Http("POST",C+"?ticket=bogus",mp,"multipart/form-data; boundary=XyZ").StartsWith("401"), "ros: upload needs our ticket");
@@ -37,13 +41,30 @@ Check(Http("POST",C+"?ticket="+Uri.EscapeDataString(tk),mp,"multipart/form-data;
 var st=sim2.Snapshot(); Check(Math.Abs(st.Happiness-90)<0.01 && st.TrainingLevel==3 && st.Collar==2 && Math.Abs(st.Cleanliness-60)<0.01, "ros: upload applied to sim");
 sim2.Set(x=>{x.Happiness=40;x.TrainingLevel=4;});
 var got=Http("GET",C+"?ticket="+Uri.EscapeDataString(tk));
-Check(got.Contains("\"happiness\":\"40\"") && got.Contains("\"trainingLevel\":4") && got.Contains("\"time_stamp\":"+t) && got.Contains("\"usedApp\":1"), "ros: download patched with sim values: "+got);
+Check(got.Contains("\"happiness\":\"40\"") && got.Contains("\"trainingLevel\":\"4\"") && got.Contains("\"time_stamp\":\""+t+"\""), "ros: game file has current sim values: "+got);
+// Real app: POST to the folder, file named in the multipart part; read back by that name.
+string D="http://127.0.0.1:18765/prod.ros.rockstargames.com/cloud/11/cloudservices/members/sc/100000001/GTA5/dog/";
+var app="--XyZ\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"appsc.json\"\r\nContent-Type: text/json\r\n\r\n"+
+        "{\"version\":1, \"ownerID\":\"ChopRevival\", \"saveData\":{\"happiness\":\"150\",\"hunger\":\"-6\",\"cleanliness\":\"0\",\"trainingLevel\":\"9\",\"collar\":\"4\",\"credits\":\"203\",\"time_stamp\":\"7\",\"usedApp\":\"1\"}}\r\n--XyZ--\r\n";
+Check(Http("POST",D+"?ticket="+Uri.EscapeDataString(tk),app,"multipart/form-data; boundary=XyZ").Contains("<Status>1</Status>"), "ros: folder upload accepted");
+st=sim2.Snapshot(); Check(Math.Abs(st.Happiness-100)<0.01 && Math.Abs(st.Hunger)<0.01 && st.TrainingLevel==4 && st.Credits==203, "ros: out-of-range app values clamped (h="+st.Happiness+" hu="+st.Hunger+" tl="+st.TrainingLevel+")");
+var back=Http("GET",D+"appsc.json?ticket="+Uri.EscapeDataString(tk));
+Check(back.StartsWith("200 ") && back.Contains("\"credits\":\"203\"") && back.Contains("\"hunger\":\"0\""), "ros: app file read back by its name, patched: "+back);
 Check(Http("POST",B+"Presence.asmx/WaitMessage","x=1").StartsWith("200"), "ros: presence answers");
 Check(Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/titles/whatever.xml").StartsWith("404"), "ros: unknown route 404");
 var cfg=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/v3_appconfig_and.xml");
 Check(cfg.StartsWith("200 ") && cfg.Length>100, "ros: appconfig served ("+cfg.Length+")");
 var head=Http("HEAD","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/v3_dlc_packages.json");
 Check(head.StartsWith("200"), "ros: dlc HEAD ok");
+var dlc=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/v3_dlc_packages.json");
+Check(dlc.Contains("\"packages\":[]"), "ros: dlc list forced empty");
+var pkg=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/packages/business2_horns.zip");
+Check(pkg.StartsWith("200 "), "ros: package zip stubbed");
+Check(Http("POST",B+"facebook.asmx/GetAppInfo","x=1").Contains("<Status>1</Status>"), "ros: facebook GetAppInfo ok");
+var legal=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/ios/legal/pp/pp_pt.xml");
+Check(legal.StartsWith("200 ") && legal.Contains("<pp>") && legal.Contains("<Version>"), "ros: legal pp_pt served");
+var tos=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/ios/legal/tos/tos_pt.xml");
+Check(tos.StartsWith("200 ") && tos.Contains("<tos>"), "ros: legal tos_pt served");
 Check(System.IO.File.ReadAllText(System.IO.Path.Combine(rosDir,"ros-log.txt")).Contains("password=***"), "ros: password redacted in log");
 Check(Http("GET","http://127.0.0.1:18765/api/state").StartsWith("401"), "api still needs PIN");
 Console.WriteLine(fails==0?"CORE OK":"CORE FAILS "+fails);

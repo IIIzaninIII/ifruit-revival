@@ -74,6 +74,9 @@ adb shell "run-as com.rockstargames.ifruit sh -c 'echo http://192.168.15.100:876
 3. Everything the app sends is in `ros-log.txt` next to the program; uploaded cloud files are in
    `cloud/`. Title assets (`v3_appconfig_and.xml`, `v3_dlc_packages.json`, localisation) are served
    from embedded copies under `shared/ros-static/`.
+4. Chop sync: the app uploads its save as `GTA5/dog/appsc.json` (values go into the simulation,
+   clamped to 0..100 / training 0..4) and reads `GTA5/dog/gamesc.json`, which the server builds from
+   the current simulation, i.e. what the game side has.
 
 ## Debug
 

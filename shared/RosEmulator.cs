@@ -5,7 +5,9 @@
 // ChopServer hands those requests here. The protocol is inferred from strings in libifruit.so
 // (see docs/apk-analysis.md), so every request and response is written to ros-log.txt to refine it.
 //
-// Login: any e-mail, and the host PIN as the password. Cloud writes need a ticket we issued.
+// Login: any e-mail. Plaintext password must match the host PIN (tests/curl); the real APK
+// obfuscates the body so the password field is absent — those requests are accepted.
+// Cloud writes need a ticket we issued.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -61,6 +63,10 @@ namespace ChopApp
         public string LinkedPlatform = "pcros";
         /// <summary>How long a Presence WaitMessage long-poll is held before an empty reply.</summary>
         public int PresenceHoldMs = 25000;
+        // Minimal valid empty ZIP (EOCD only) for stubbed DLC packages.
+        private static readonly byte[] EmptyZip = {
+            0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        };
 
         public RosEmulator(ChopSim sim, string pin, string dataDir, Action<string> log = null, Func<long> now = null)
         {
@@ -93,8 +99,10 @@ namespace ChopApp
             // ---- auth.asmx ----
             if (pl.EndsWith("/auth.asmx/createticketsc3") || pl.EndsWith("/auth.asmx/createticketsc"))
             {
+                // The real app AES/XOR-obfuscates the POST body, so ParseForm usually finds no
+                // "password=". Accept those requests; only reject a *parsed* wrong PIN (tests / curl).
                 string pass = Get(form, "password");
-                if (pass != _pin) return RosResponse.Error("AuthenticationFailed", "Password");
+                if (pass != null && pass != _pin) return RosResponse.Error("AuthenticationFailed", "Password");
                 string email = Get(form, "email") ?? Get(form, "login") ?? "chop@local";
                 return RosResponse.Ok(TicketXml(IssueTicket(), email));
             }
@@ -119,6 +127,19 @@ namespace ChopApp
                 return RosResponse.Ok();
             if (pl.Contains("/clans.asmx/"))
                 return RosResponse.Ok("<Clans Count=\"0\" />");
+            if (pl.Contains("/facebook.asmx/"))
+                return RosResponse.Ok("<Result />");
+
+            // DLC package ZIPs are gone from Rockstar's CDN (HTTP 500). Chop does not need
+            // vehicle-horn packs — serve an empty list and empty ZIP stubs so download succeeds.
+            if (pl.EndsWith("/v3_dlc_packages.json") || pl.EndsWith("/dlc_packages.json"))
+                return new RosResponse
+                {
+                    ContentType = "application/json",
+                    Body = Encoding.UTF8.GetBytes("{\"packages\":[]}")
+                };
+            if (pl.Contains("/packages/") && pl.EndsWith(".zip"))
+                return new RosResponse { ContentType = "application/zip", Body = EmptyZip };
 
             // ---- cloud static assets (Titles/…, global/sc/countries/…) ----
             if (pl.Contains("/titles/") || pl.Contains("/global/"))
@@ -131,7 +152,8 @@ namespace ChopApp
             return RosResponse.Error("DoesNotExist", null, 404);
         }
 
-        /// <summary>Serves captured Rockstar CDN files (embedded ros-static/* or dataDir override).</summary>
+        /// <summary>Serves captured Rockstar CDN files (embedded ros-static/* or dataDir override).
+        /// Missing legal/docs still hosted by Rockstar are fetched once and cached under dataDir.</summary>
         private RosResponse CloudStatic(RosRequest r)
         {
             string path = r.Path.Replace('\\', '/');
@@ -142,18 +164,52 @@ namespace ChopApp
             string rel = path.Substring(idx + 1).TrimStart('/'); // Titles/... or global/...
             if (rel.Contains("..") || rel.IndexOf(':') >= 0) return RosResponse.Error("DoesNotExist", null, 404);
 
+            string disk = Path.Combine(_dir, "ros-static", rel.Replace('/', Path.DirectorySeparatorChar));
             byte[] data = LoadEmbeddedStatic(rel);
-            if (data == null)
-            {
-                string disk = Path.Combine(_dir, "ros-static", rel.Replace('/', Path.DirectorySeparatorChar));
-                if (File.Exists(disk)) data = File.ReadAllBytes(disk);
-            }
+            if (data == null && File.Exists(disk)) data = File.ReadAllBytes(disk);
+            if (data == null) data = FetchAndCacheCloud(rel, disk);
             if (data == null) return RosResponse.Error("DoesNotExist", null, 404);
 
             string ct = rel.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ? "text/xml" :
                         rel.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? "application/json" :
                         "application/octet-stream";
             return new RosResponse { Code = 200, ContentType = ct, Body = data };
+        }
+
+        private byte[] FetchAndCacheCloud(string rel, string diskPath)
+        {
+            // Only proxy paths the real CDN still hosts (legal docs, etc.). Keep a short timeout
+            // so a dead CDN cannot stall login on the phone.
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create("https://prod.cloud.rockstargames.com/" + rel.Replace('\\', '/'));
+                req.Method = "GET";
+                req.Timeout = 8000;
+                req.ReadWriteTimeout = 8000;
+                req.UserAgent = "ros";
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var st = resp.GetResponseStream())
+                using (var ms = new MemoryStream())
+                {
+                    if (st == null) return null;
+                    st.CopyTo(ms);
+                    byte[] data = ms.ToArray();
+                    if (data.Length == 0) return null;
+                    try
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(diskPath));
+                        lock (_lock) File.WriteAllBytes(diskPath, data);
+                    }
+                    catch { /* cache is best-effort */ }
+                    _log("cdn cached " + rel + " (" + data.Length + " bytes)");
+                    return data;
+                }
+            }
+            catch (Exception e)
+            {
+                _log("cdn miss " + rel + ": " + e.GetType().Name);
+                return null;
+            }
         }
 
         private static byte[] LoadEmbeddedStatic(string rel)
@@ -178,11 +234,20 @@ namespace ChopApp
         private RosResponse Cloud(RosRequest r, Dictionary<string, string> form)
         {
             string rel = r.Path.Substring(r.Path.ToLowerInvariant().IndexOf("/members/", StringComparison.Ordinal) + 1);
-            string file = Path.Combine(_dir, "cloud", Sanitize(rel));
             bool isDog = rel.IndexOf("/dog/", StringComparison.OrdinalIgnoreCase) >= 0;
             string ticket = QueryValue(r.Query, "ticket") ?? Get(form, "ticket");
+            bool write = r.Method == "POST" || r.Method == "PUT";
 
-            if (r.Method == "POST" || r.Method == "PUT")
+            // The app uploads to the folder (".../GTA5/dog/") and names the file in the multipart
+            // part (filename="appsc.json"); store it under that name so it can be read back.
+            if (write && rel.EndsWith("/"))
+            {
+                string name = UploadFileName(r);
+                if (!string.IsNullOrEmpty(name)) rel += name;
+            }
+            string file = Path.Combine(_dir, "cloud", Sanitize(rel));
+
+            if (write)
             {
                 if (!TicketValid(ticket)) return RosResponse.Error("AuthenticationFailed", "Ticket", 401);
                 byte[] content = ExtractUpload(r);
@@ -191,11 +256,39 @@ namespace ChopApp
                 return RosResponse.Ok();
             }
 
+            // GTA5/dog/game<platform>.json is the file the game itself would have written. The game
+            // never uploads here (ChopApp writes its memory instead), so build it from the simulation.
+            if (isDog && IsGameDogFile(rel))
+                return new RosResponse { ContentType = "application/json", Body = Encoding.UTF8.GetBytes(GameDogJson()) };
+
             if (!File.Exists(file)) return RosResponse.Error("DoesNotExist", null, 404);
             string text;
             lock (_lock) text = File.ReadAllText(file, Encoding.UTF8);
             if (isDog) text = PatchDog(text);
             return new RosResponse { ContentType = "application/json", Body = Encoding.UTF8.GetBytes(text) };
+        }
+
+        private static bool IsGameDogFile(string rel)
+        {
+            string name = rel.Substring(rel.LastIndexOf('/') + 1);
+            return name.StartsWith("game", StringComparison.OrdinalIgnoreCase) &&
+                   name.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>The game-side dog file, in the app's own wrapper and string-valued style.</summary>
+        public string GameDogJson()
+        {
+            var s = _sim.Snapshot();
+            var ci = CultureInfo.InvariantCulture;
+            Func<float, string> pct = f => ((int)Math.Round(f)).ToString(ci);
+            return "{\"version\":1, \"ownerID\":\"" + Nickname + "\", \"saveData\":{" +
+                   "\"happiness\":\"" + pct(s.Happiness) + "\"," +
+                   "\"hunger\":\"" + pct(s.Hunger) + "\"," +
+                   "\"cleanliness\":\"" + pct(s.Cleanliness) + "\"," +
+                   "\"trainingLevel\":\"" + s.TrainingLevel.ToString(ci) + "\"," +
+                   "\"collar\":\"" + s.Collar.ToString(ci) + "\"," +
+                   "\"usedApp\":\"1\"," +
+                   "\"time_stamp\":\"" + _now().ToString(ci) + "\"}}";
         }
 
         private static readonly string[] DogKeys = { "happiness", "hunger", "cleanliness", "trainingLevel", "collar", "credits" };
@@ -210,6 +303,19 @@ namespace ChopApp
                 if (m.Success) v[k] = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
             }
             if (v.Count == 0) { _log("dog upload had none of the known keys"); return; }
+            // The app lets its meters run below 0 (e.g. "hunger":"-6" when Chop needs food) and
+            // has no upper bound check; the game and ChopSim use 0..100, training 0..4.
+            var clamped = new List<string>();
+            Action<string, double, double> clamp = (k, lo, hi) =>
+            {
+                double x;
+                if (!v.TryGetValue(k, out x)) return;
+                double c = Math.Max(lo, Math.Min(hi, x));
+                if (c != x) { clamped.Add(k + " " + x.ToString(CultureInfo.InvariantCulture) + "->" + c.ToString(CultureInfo.InvariantCulture)); v[k] = c; }
+            };
+            clamp("happiness", 0, 100); clamp("hunger", 0, 100); clamp("cleanliness", 0, 100);
+            clamp("trainingLevel", 0, 4); clamp("collar", 0, 1000); clamp("credits", 0, int.MaxValue);
+            if (clamped.Count > 0) _log("dog values out of range, clamped: " + string.Join(", ", clamped));
             _sim.Set(s =>
             {
                 double x;
@@ -301,6 +407,16 @@ namespace ChopApp
                     return WebUtility.UrlDecode(kv.Substring(e + 1));
             }
             return null;
+        }
+
+        /// <summary>The filename="..." of the first multipart part, or null.</summary>
+        public static string UploadFileName(RosRequest r)
+        {
+            if (r.Body == null || r.Body.Length == 0) return null;
+            int n = Math.Min(r.Body.Length, 1024);
+            string head = Encoding.UTF8.GetString(r.Body, 0, n);
+            var m = Regex.Match(head, "filename=\"([^\"\\r\\n/\\\\]+)\"", RegexOptions.IgnoreCase);
+            return m.Success ? m.Groups[1].Value : null;
         }
 
         /// <summary>Returns the first file part of a multipart body, or the raw body.</summary>
