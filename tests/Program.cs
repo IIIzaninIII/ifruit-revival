@@ -20,7 +20,6 @@ var ros=new RosEmulator(sim2,"4321",rosDir,null,()=>t); ros.PresenceHoldMs=0; sr
 int cdnCalls=0;
 ros.CdnFetch=rel=>{ cdnCalls++;
     if (rel.EndsWith("legal/pp/pp_pt.xml")) return System.Text.Encoding.UTF8.GetBytes("<pp><Version>3</Version><Text>ORIGINAL</Text></pp>");
-    if (rel.EndsWith("v3_appconfig_and.xml")) return new byte[300];
     return null; };
 string Http(string method,string url,string body=null,string ct=null){
   var req=(HttpWebRequest)WebRequest.Create(url); req.Method=method;
@@ -65,9 +64,15 @@ Check(stj.Contains("\"app\":{\"receivedAt\":"+t) && stj.Contains("\"credits\":\"
 var ros2=new RosEmulator(sim2,"4321",rosDir,null,()=>t); Check(ros2.AppSaveJson()!=null && ros2.AppSaveJson().Contains("\"credits\":\"203\""), "ros: app save reloaded after restart");
 Check(Http("POST",B+"Presence.asmx/WaitMessage","x=1").StartsWith("200"), "ros: presence answers");
 Check(Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/titles/whatever.xml").StartsWith("404"), "ros: unknown route 404");
-var cfg=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/v3_appconfig_and.xml");
-Check(cfg.StartsWith("200 ") && cfg.Length>100, "ros: appconfig served ("+cfg.Length+")");
-Check(System.IO.File.Exists(System.IO.Path.Combine(rosDir,"ros-static","Titles","gta5ifruit","pcros","v3_appconfig_and.xml")), "ros: appconfig from the CDN cached on disk");
+int cfgCalls=cdnCalls; var cfg=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/v3_appconfig_and.xml");
+Check(cfg.StartsWith("200 ") && cdnCalls==cfgCalls, "ros: own appconfig served without the CDN");
+var plainCfg=RosEmulator.AppConfigXml(); var encCfg=RosEmulator.EncryptCloudFile(System.Text.Encoding.UTF8.GetBytes(plainCfg));
+Check(System.Text.Encoding.UTF8.GetString(RosEmulator.DecryptCloudFile(encCfg))==plainCfg && System.Text.Encoding.UTF8.GetString(encCfg,0,16)!=plainCfg.Substring(0,16), "ros: cloud file encryption round-trips");
+Check(plainCfg.Contains("<kill_switch>0</kill_switch>") && plainCfg.Contains("ChopTheDogKey"), "ros: own appconfig has Chop and no kill switch");
+Check(BitConverter.ToString(RosEmulator.CloudKey).Replace("-","").ToLowerInvariant()=="c67552a0e564ef356baea6d304729c2993c4ec4328997fc6679e65399100e234", "ros: cloud key matches apk/patch_libifruit.py");
+Check(Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/localisation/v3_pt.json").StartsWith("404"), "ros: localisation left to the app");
+var ctry=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/global/sc/countries/en.xml");
+Check(ctry.StartsWith("200 ") && ctry.Contains("Code=\"BR\" Name=\"Brazil\"") && ctry.Contains("GetCountriesResponse"), "ros: own country list when the CDN has none");
 var head=Http("HEAD","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/v3_dlc_packages.json");
 Check(head.StartsWith("200"), "ros: dlc HEAD ok");
 var dlc=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/v3_dlc_packages.json");
@@ -84,6 +89,8 @@ var tos=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/g
 Check(tos.StartsWith("200 ") && tos.Contains("<tos>") && tos.Contains("iFruit Revival"), "ros: local terms notice when the CDN lacks them: "+tos);
 before=cdnCalls; Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/android/legal/tos/tos_pt.xml");
 Check(cdnCalls==before, "ros: CDN miss remembered");
+ros.UseRockstarFiles=false; var offPp=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/ios/legal/pp/pp_pt.xml"); ros.UseRockstarFiles=true;
+Check(offPp.StartsWith("200 ") && !offPp.Contains("ORIGINAL") && offPp.Contains("iFruit Revival"), "ros: offline mode ignores cached Rockstar files");
 Check(System.IO.File.ReadAllText(System.IO.Path.Combine(rosDir,"ros-log.txt")).Contains("password=***"), "ros: password redacted in log");
 Check(Http("GET","http://127.0.0.1:18765/api/state").StartsWith("401"), "api still needs PIN");
 Check(Http("POST","http://127.0.0.1:18765/api/set?happiness=12").StartsWith("401"), "api: manual edit needs PIN");

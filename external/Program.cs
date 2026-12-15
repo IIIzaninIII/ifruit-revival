@@ -14,8 +14,10 @@ namespace IFruitRevival
         static readonly object ConsoleLock = new object();
         static void Log(string m) { lock (ConsoleLock) Console.WriteLine("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + m); }
 
-        static int Main()
+        static int Main(string[] args)
         {
+            // --offline: act as if Rockstar's CDN were gone, to check the app still works without it.
+            bool offline = Array.Exists(args, a => a.Equals("--offline", StringComparison.OrdinalIgnoreCase));
             Console.Title = "iFruit Revival";
             string dir = AppDomain.CurrentDomain.BaseDirectory;
             // Files from before the rename (ChopApp.*) are taken over once, so nothing is lost.
@@ -61,7 +63,8 @@ namespace IFruitRevival
                 return null;
             };
             server.Log = Log;
-            server.Ros = new RosEmulator(sim, pin, dir, Log);
+            server.Ros = new RosEmulator(sim, pin, dir, Log) { UseRockstarFiles = !offline };
+            if (offline) Log("Offline mode: none of Rockstar's files are used.");
             try { server.Start(IPAddress.Any, port); }
             catch (Exception e) { Log("Could not open port " + port + ": " + e.Message); }
 

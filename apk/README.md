@@ -72,9 +72,16 @@ adb shell "run-as com.rockstargames.ifruit sh -c 'echo http://192.168.15.100:876
 2. Open iFruit, log in to "Social Club" with any e-mail and the **PIN** shown by the program as the
    password.
 3. Everything the app sends is in `ros-log.txt` next to the program; uploaded cloud files are in
-   `cloud/`. Title assets (`v3_appconfig_and.xml`, localisation, country lists, terms) are
-   downloaded from Rockstar's CDN the first time the app asks and cached in `ros-static/` next to
-   the program; none of Rockstar's files are in this repository. The DLC list is always served empty.
+   `cloud/`. Nothing here depends on Rockstar's servers:
+   - `v3_appconfig_and.xml` (start-up config, required for login) is written by the server and
+     encrypted with our own key; the build puts that key into `libifruit.so` in place of Rockstar's.
+   - Country list (required for login): Rockstar's if its CDN still has it, otherwise built from
+     Windows' region data.
+   - Terms and privacy policy: Rockstar's originals if the CDN has them (cached in `ros-static/` next
+     to the program), otherwise a short local notice.
+   - The localisation override and the DLC list are not used (built-in texts, empty list).
+   Start the program with `--offline` to check the app without anything from Rockstar.
+   An APK built before this change still has Rockstar's key: rebuild and reinstall it.
 4. Chop sync: the app uploads its save as `GTA5/dog/appsc.json` (values go into the simulation,
    clamped to 0..100 / training 0..4) and reads `GTA5/dog/gamesc.json`, which the server builds from
    the current simulation, i.e. what the game side has.

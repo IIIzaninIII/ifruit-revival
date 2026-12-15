@@ -27,6 +27,9 @@ Full context and next steps: `CLAUDE.md`.
    `reset` (restore original values and pause) | `reset default` | `resume` | `exit`.
 5. Save the game afterwards to persist the values.
 
+`IFruitRevival.exe --offline` ignores Rockstar's servers completely (to check that the app still works
+if they go away).
+
 Data from versions named ChopApp (`ChopApp.state`, `.pin`, `.original`) is picked up automatically.
 
 ## Build

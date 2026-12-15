@@ -231,7 +231,16 @@ namespace IFruitRevival
 
             string disk = Path.Combine(_dir, "ros-static", rel.Replace('/', Path.DirectorySeparatorChar));
             byte[] data;
-            if (IsLegal(rel))
+            // The patched app decrypts title files with our key (apk/patch_libifruit.py), so Rockstar's
+            // encrypted ones are useless to it: the config is always ours, and the localisation
+            // override is left out (the app has its own built-in texts).
+            if (IsAppConfig(rel))
+                data = EncryptCloudFile(Encoding.UTF8.GetBytes(AppConfigXml()));
+            else if (IsLocalisation(rel))
+                data = null;
+            else if (!UseRockstarFiles)
+                data = IsLegal(rel) ? LegalFallback(rel) : LoadEmbeddedStatic(rel) ?? OwnFallback(rel);
+            else if (IsLegal(rel))
             {
                 // Legal texts: the originals from Rockstar's CDN (cached), a short local notice only
                 // when the CDN cannot be reached.
@@ -244,6 +253,7 @@ namespace IFruitRevival
                 data = LoadEmbeddedStatic(rel);
                 if (data == null && File.Exists(disk)) data = File.ReadAllBytes(disk);
                 if (data == null) data = FetchAndCacheCloud(rel, disk);
+                if (data == null) data = OwnFallback(rel);
             }
             if (data == null) return RosResponse.Error("DoesNotExist", null, 404);
 
@@ -251,6 +261,96 @@ namespace IFruitRevival
                         rel.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? "application/json" :
                         "application/octet-stream";
             return new RosResponse { Code = 200, ContentType = ct, Body = data };
+        }
+
+        private static bool IsAppConfig(string rel) =>
+            Regex.IsMatch(rel.Replace('\\', '/'), @"/v3_appconfig_[a-z]+\.xml$", RegexOptions.IgnoreCase);
+        private static bool IsLocalisation(string rel) =>
+            rel.Replace('\\', '/').IndexOf("/localisation/", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        /// <summary>Key the patched app uses for cloud title files: SHA-256 of a fixed text, our own
+        /// (apk/patch_libifruit.py puts the same key into libifruit.so).</summary>
+        public static readonly byte[] CloudKey =
+            System.Security.Cryptography.SHA256.Create().ComputeHash(Encoding.ASCII.GetBytes("iFruit Revival cloud key v1"));
+
+        /// <summary>Cloud title file encryption as the app expects it: AES-256-ECB over the whole
+        /// 16-byte blocks, the remaining tail bytes left as they are.</summary>
+        public static byte[] EncryptCloudFile(byte[] plain) => CloudCrypt(plain, true);
+        public static byte[] DecryptCloudFile(byte[] data) => CloudCrypt(data, false);
+
+        private static byte[] CloudCrypt(byte[] input, bool encrypt)
+        {
+            var output = (byte[])input.Clone();
+            int whole = input.Length / 16 * 16;
+            if (whole == 0) return output;
+            using (var aes = System.Security.Cryptography.Aes.Create())
+            {
+                aes.Mode = System.Security.Cryptography.CipherMode.ECB;
+                aes.Padding = System.Security.Cryptography.PaddingMode.None;
+                aes.Key = CloudKey;
+                using (var t = encrypt ? aes.CreateEncryptor() : aes.CreateDecryptor())
+                    t.TransformBlock(input, 0, whole, output, 0);
+            }
+            return output;
+        }
+
+        /// <summary>The app's start-up config (v3_appconfig_and.xml), written for iFruit Revival:
+        /// home screen with Chop and the settings only, no sunset dialog. Background and icon names
+        /// refer to images inside the app.</summary>
+        public static string AppConfigXml()
+        {
+            var sb = new StringBuilder();
+            sb.Append("<appconfig>\n")
+              .Append("<ifruit_version>0.0.10.0</ifruit_version>\n")
+              .Append("<save_data_delay>120</save_data_delay>\n")
+              .Append("<sign_in_delay>30</sign_in_delay>\n")
+              .Append("<manual_app_enabled>0</manual_app_enabled>\n")
+              .Append("<snapmatic_app_enabled>0</snapmatic_app_enabled>\n")
+              .Append("<long_polling_enabled>0</long_polling_enabled>\n")
+              .Append("<use_new_auth_method>1</use_new_auth_method>\n")
+              .Append("<use_https_enabled>1</use_https_enabled>\n")
+              .Append("<appbackgrounds>\n");
+            for (int i = 1; i <= 5; i++) sb.Append("  <background>CELL_BACKGROUND").Append(i).Append("</background>\n");
+            sb.Append("</appbackgrounds>\n<appicons>\n");
+            Action<int, string, string, string, int> icon = (id, label, size, image, fit) =>
+                sb.Append("  <icon>\n    <id>").Append(id).Append("</id>\n    <label>").Append(label)
+                  .Append("</label>\n    <size>").Append(size).Append("</size>\n    <image>").Append(image)
+                  .Append("</image>\n    <fitToBounds>").Append(fit).Append("</fitToBounds>\n    <enabled>1</enabled>\n  </icon>\n");
+            icon(1, "ChopTheDogKey", "30.0", "CELL_CELL_BUTTON_CHOP", 1);
+            icon(5, "SettingsTitleKey", "30.0", "CELL_CELL_BUTTON_SETTINGS", 0);
+            return sb.Append("</appicons>\n<kill_switch>0</kill_switch>\n</appconfig>\n").ToString();
+        }
+
+        /// <summary>Our own replacement for a CDN file the app cannot work without, or null.</summary>
+        private static byte[] OwnFallback(string rel)
+        {
+            // global/sc/countries/<lang>.xml: without it the login screen stops with
+            // "failed to get the country list". Built from Windows' own region data.
+            var m = Regex.Match(rel.Replace('\\', '/'), @"^global/sc/countries/([A-Za-z-]+)\.xml$", RegexOptions.IgnoreCase);
+            if (m.Success) return Encoding.UTF8.GetBytes(CountriesXml(m.Groups[1].Value));
+            return null;
+        }
+
+        /// <summary>Country list in the format of Social Club's GetCountries (Code = ISO 3166 alpha-2).
+        /// Names: English for "en", otherwise the Windows display language's names.</summary>
+        public static string CountriesXml(string lang)
+        {
+            var names = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            foreach (var c in CultureInfo.GetCultures(CultureTypes.SpecificCultures))
+            {
+                RegionInfo r;
+                try { r = new RegionInfo(c.Name); } catch { continue; }
+                string code = r.TwoLetterISORegionName;
+                if (code.Length != 2 || !char.IsLetter(code[0]) || !char.IsLetter(code[1]) || names.ContainsKey(code)) continue;
+                names[code] = lang.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? r.EnglishName : r.DisplayName;
+            }
+            var sb = new StringBuilder();
+            sb.Append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
+              .Append("<Response xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" ms=\"0\" xmlns=\"GetCountriesResponse\">\n")
+              .Append("  <Status>1</Status>\n  <Countries>\n");
+            foreach (var kv in names)
+                sb.Append("    <Country Code=\"").Append(kv.Key).Append("\" Name=\"").Append(System.Security.SecurityElement.Escape(kv.Value)).Append("\" />\n");
+            return sb.Append("  </Countries>\n</Response>\n").ToString();
         }
 
         private static bool IsLegal(string rel) => rel.IndexOf("/legal/", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -265,6 +365,9 @@ namespace IFruitRevival
             return LoadEmbeddedStatic("Titles/gta5ifruit/ios/legal/" + doc + "/" + file)
                 ?? LoadEmbeddedStatic("Titles/gta5ifruit/ios/legal/" + doc + "/" + doc + "_en.xml");
         }
+
+        /// <summary>False: behave as if Rockstar's CDN were gone (no download, no cached copies).</summary>
+        public bool UseRockstarFiles = true;
 
         /// <summary>Downloads a file from Rockstar's CDN; null when unavailable. Replaceable for tests.</summary>
         public Func<string, byte[]> CdnFetch = DownloadFromCdn;
