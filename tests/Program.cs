@@ -148,5 +148,7 @@ Check(Http("POST","http://127.0.0.1:18765/api/action/feed").StartsWith("404"), "
 Check(CarGameData.Build(1,null,new[]{2,7,0}).Contains("\"57\":\"2\",\"58\":\"7\",\"59\":\"0\"") && CarGameData.Build(1).Contains("\"58\":\"0\""), "car: order counts sent for the free first order");
 { var pr=new RosEmulator(sim2,rosDir,null,()=>t); pr.NotifyCloudFileChanged("GTA5/car/gamesc.json");
   Check(pr.TakePresenceMessages(10)=="{\"ros.cloud.file.changed\":\"/members/sc/100000001/GTA5/car/gamesc.json\"}\n" && pr.TakePresenceMessages(10)=="", "ros: presence tells the app a cloud file changed, once"); }
+{ var lc=new int[43]; lc[0]=736902334; lc[23]=4; var g=CarGameData.Build(1,new[]{null,lc,null},null,1);
+  Check(g.Contains("\"plate\":{\"9\":\"4\"}") && !CarGameData.Build(1).Contains("\"plate\""), "car: game car file carries the plate style"); }
 Console.WriteLine(fails==0?"CORE OK":"CORE FAILS "+fails);
 srv.Dispose(); return fails;

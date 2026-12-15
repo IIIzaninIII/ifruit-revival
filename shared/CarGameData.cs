@@ -49,8 +49,11 @@ namespace IFruitRevival
         /// <paramref name="orderCounts"/>[c] is how many app orders LS Customs applied for character c
         /// (app struct f_285, raised by carmod_shop's func_3003); the app reads it as orderCount_spN and offers
         /// Franklin's order "on the house" only while his count is 0, as the game charges nothing then.
+        /// <paramref name="plateCharacter"/> picks whose plate style (car f_23) goes in the "plate" block, as the
+        /// game's upload writes it for the character it syncs; without it the app reads style 0 and lists the
+        /// plate as changed in every order.
         /// </summary>
-        public static string Build(int appUid, int[][] liveCars = null, int[] orderCounts = null)
+        public static string Build(int appUid, int[][] liveCars = null, int[] orderCounts = null, int plateCharacter = 1)
         {
             var sb = new StringBuilder("{");
             for (int ci = 0; ci < Cars.Length; ci++)
@@ -85,6 +88,12 @@ namespace IFruitRevival
             a.Add("appUID", appUid);
             for (int i = 0; i < 3; i++)                        // orderCount_sp0..2
                 a.Add(57 + i, orderCounts != null && i < orderCounts.Length ? orderCounts[i] : 0);
+            int[] pc = liveCars != null && plateCharacter >= 0 && plateCharacter < liveCars.Length ? liveCars[plateCharacter] : null;
+            if (pc != null && pc.Length >= 43 && pc[0] != 0)
+            {
+                sb.Append("},\"plate\":{");
+                new Fields(sb).Add(9, pc[23]);                // carPlateBack
+            }
             sb.Append("},\"spUnlocks\":{");
             // unlockBitset1/2 and carColoursUnlocked0..5 come from story progress in the game's script;
             // here everything is unlocked.
@@ -106,6 +115,7 @@ namespace IFruitRevival
             f.Add(53, v[39] >= 0 && v[39] < types.Length ? types[v[39]] : "car");
             f.Add(7, v[1]); f.Add(8, v[2]);                 // carColour1, carColour2 (app colour indexes)
             f.Add(10, v[3]);                                // windowTint
+            f.Add(9, v[23]);                                // plateBack
             f.Add(11, v[16] != 0 ? 1 : 0);                  // bulletProofTyres
             f.Add(12, v[7]); f.Add(13, v[8]);               // carEngine, carBrakes
             f.Add(14, v[11]);                               // carExhaust

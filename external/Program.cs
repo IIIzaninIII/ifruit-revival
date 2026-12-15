@@ -145,7 +145,8 @@ namespace IFruitRevival
                     if (mem.WriteCarOrder(o, Log)) Log("Car order from the app sent to the game for " + o.Who + ".");
                 }
                 // The game's car file for the app (Michael's, Franklin's and Trevor's cars); see CarGameData.
-                string gameData = CarGameData.Build(mem.CarAppUid(), new[] { mem.CarForApp(0), mem.CarForApp(1), mem.CarForApp(2) }, mem.CarOrderCounts());
+                string gameData = CarGameData.Build(mem.CarAppUid(), new[] { mem.CarForApp(0), mem.CarForApp(1), mem.CarForApp(2) }, mem.CarOrderCounts(),
+                                                    appOrders.Count > 0 ? appOrders[appOrders.Count - 1].Character : 1);
                 if (gameData != lastGameData)
                 {
                     bool first = lastGameData == null;
