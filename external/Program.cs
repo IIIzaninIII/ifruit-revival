@@ -148,8 +148,10 @@ namespace IFruitRevival
                 string gameData = CarGameData.Build(mem.CarAppUid(), new[] { mem.CarForApp(0), mem.CarForApp(1), mem.CarForApp(2) }, mem.CarOrderCounts());
                 if (gameData != lastGameData)
                 {
+                    bool first = lastGameData == null;
                     try { File.WriteAllText(gameCarFile, gameData); lastGameData = gameData; }
                     catch (IOException) { }
+                    if (!first && lastGameData == gameData) server.Ros?.NotifyCloudFileChanged("GTA5/car/gamesc.json");
                 }
                 if (!logCarOrders) return;
                 string dump = mem.DumpCarOrders();

@@ -146,5 +146,7 @@ Check(Http("POST","http://127.0.0.1:18765/api/action/feed").StartsWith("404"), "
      && gd.Contains("\"singleplayer2\":{\"35\":\"1\",\"1\":\"-1435919434\""), "car: game car file uses the car the game keeps for the app");
 }
 Check(CarGameData.Build(1,null,new[]{2,7,0}).Contains("\"57\":\"2\",\"58\":\"7\",\"59\":\"0\"") && CarGameData.Build(1).Contains("\"58\":\"0\""), "car: order counts sent for the free first order");
+{ var pr=new RosEmulator(sim2,rosDir,null,()=>t); pr.NotifyCloudFileChanged("GTA5/car/gamesc.json");
+  Check(pr.TakePresenceMessages(10)=="{\"ros.cloud.file.changed\":\"/members/sc/100000001/GTA5/car/gamesc.json\"}\n" && pr.TakePresenceMessages(10)=="", "ros: presence tells the app a cloud file changed, once"); }
 Console.WriteLine(fails==0?"CORE OK":"CORE FAILS "+fails);
 srv.Dispose(); return fails;

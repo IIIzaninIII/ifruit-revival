@@ -66,6 +66,34 @@ namespace IFruitRevival
         public string LinkedPlatform = "pcros";
         /// <summary>How long a Presence WaitMessage long-poll is held before an empty reply.</summary>
         public int PresenceHoldMs = 25000;
+        private readonly List<string> presenceMessages = new List<string>();
+
+        /// <summary>
+        /// Tells the app, through its open Presence WaitMessage, that one of its cloud files changed, so it
+        /// fetches it again. libifruit matches a line {"ros.cloud.file.changed":"/members/sc/&lt;id&gt;/&lt;path&gt;"}
+        /// against the files it watches; <paramref name="path"/> is the member path, such as GTA5/car/gamesc.json.
+        /// </summary>
+        public void NotifyCloudFileChanged(string path)
+        {
+            lock (presenceMessages)
+            {
+                presenceMessages.Add("{\"ros.cloud.file.changed\":\"/members/sc/" + RockstarId + "/" + path + "\"}");
+                Monitor.PulseAll(presenceMessages);
+            }
+        }
+
+        /// <summary>Waits up to <paramref name="ms"/> for Presence messages and takes them (one per line).</summary>
+        public string TakePresenceMessages(int ms)
+        {
+            lock (presenceMessages)
+            {
+                if (presenceMessages.Count == 0) Monitor.Wait(presenceMessages, ms);
+                if (presenceMessages.Count == 0) return "";
+                string text = string.Join("\n", presenceMessages) + "\n";
+                presenceMessages.Clear();
+                return text;
+            }
+        }
         // Minimal valid empty ZIP (EOCD only) for stubbed DLC packages.
         private static readonly byte[] EmptyZip = {
             0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
@@ -253,8 +281,9 @@ namespace IFruitRevival
             // ---- presence / telemetry / misc services ----
             if (pl.Contains("/presence.asmx/waitmessage"))
             {
-                Thread.Sleep(PresenceHoldMs);
-                return new RosResponse { ContentType = "text/plain", Body = new byte[0] };
+                string msgs = TakePresenceMessages(PresenceHoldMs);
+                if (msgs.Length > 0) _log("Presence: told the app " + msgs.Trim().Replace("\n", " "));
+                return new RosResponse { ContentType = "text/plain", Body = Encoding.UTF8.GetBytes(msgs) };
             }
             if (pl.Contains("/presence.asmx/") || pl.Contains("/telemetry.asmx/"))
                 return RosResponse.Ok();

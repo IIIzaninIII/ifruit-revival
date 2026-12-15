@@ -69,6 +69,10 @@ from func_210 when that block is empty. `appdata` carries the game's appUID (slo
 `orderCount_sp0..2` = orders LS Customs applied (f_285, slots 286..288): the app shows Franklin's order
 "on the house" only while his count is 0, matching the game's free first order. The app's price and
 summary are computed against this car, so they match what LS Customs charges. Verified in game and app.
+When that file changes, the server answers the app's open `Presence.asmx/WaitMessage` with the line
+`{"ros.cloud.file.changed":"/members/sc/<RockstarId>/GTA5/car/gamesc.json"}` (libifruit checks the id and the
+watched path); the app downloads the car files again at once, so applied lines leave its order sheet.
+The only other Presence message the app knows is `ros.presence.kicked` (signs the app out; unused).
 
 ## Original APK (in progress; see docs/apk-analysis.md and apk/README.md)
 
