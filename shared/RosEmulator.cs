@@ -216,7 +216,8 @@ namespace IFruitRevival
         }
 
         /// <summary>Serves captured Rockstar CDN files (embedded ros-static/* or dataDir override).
-        /// Missing legal/docs still hosted by Rockstar are fetched once and cached under dataDir.</summary>
+        /// Anything else the real CDN still hosts (the original terms and privacy policy) is fetched
+        /// once and cached under dataDir. Rockstar's texts are never shipped in this repository.</summary>
         private RosResponse CloudStatic(RosRequest r)
         {
             string path = r.Path.Replace('\\', '/');
@@ -228,9 +229,21 @@ namespace IFruitRevival
             if (rel.Contains("..") || rel.IndexOf(':') >= 0) return RosResponse.Error("DoesNotExist", null, 404);
 
             string disk = Path.Combine(_dir, "ros-static", rel.Replace('/', Path.DirectorySeparatorChar));
-            byte[] data = LoadEmbeddedStatic(rel);
-            if (data == null && File.Exists(disk)) data = File.ReadAllBytes(disk);
-            if (data == null) data = FetchAndCacheCloud(rel, disk);
+            byte[] data;
+            if (IsLegal(rel))
+            {
+                // Legal texts: the originals from Rockstar's CDN (cached), a short local notice only
+                // when the CDN cannot be reached.
+                data = File.Exists(disk) ? File.ReadAllBytes(disk) : null;
+                if (data == null) data = FetchAndCacheCloud(rel, disk);
+                if (data == null) data = LegalFallback(rel);
+            }
+            else
+            {
+                data = LoadEmbeddedStatic(rel);
+                if (data == null && File.Exists(disk)) data = File.ReadAllBytes(disk);
+                if (data == null) data = FetchAndCacheCloud(rel, disk);
+            }
             if (data == null) return RosResponse.Error("DoesNotExist", null, 404);
 
             string ct = rel.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ? "text/xml" :
@@ -239,39 +252,63 @@ namespace IFruitRevival
             return new RosResponse { Code = 200, ContentType = ct, Body = data };
         }
 
+        private static bool IsLegal(string rel) => rel.IndexOf("/legal/", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        /// <summary>Local notice for a legal file: the embedded one for that document and language
+        /// (any platform folder), else the English one.</summary>
+        private static byte[] LegalFallback(string rel)
+        {
+            string[] parts = rel.Replace('\\', '/').Split('/');
+            if (parts.Length < 2) return null;
+            string doc = parts[parts.Length - 2], file = parts[parts.Length - 1];
+            return LoadEmbeddedStatic("Titles/gta5ifruit/ios/legal/" + doc + "/" + file)
+                ?? LoadEmbeddedStatic("Titles/gta5ifruit/ios/legal/" + doc + "/" + doc + "_en.xml");
+        }
+
+        /// <summary>Downloads a file from Rockstar's CDN; null when unavailable. Replaceable for tests.</summary>
+        public Func<string, byte[]> CdnFetch = DownloadFromCdn;
+        private readonly Dictionary<string, DateTime> _cdnMisses = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        private static readonly TimeSpan CdnMissMemory = TimeSpan.FromMinutes(10);
+
         private byte[] FetchAndCacheCloud(string rel, string diskPath)
         {
-            // Only proxy paths the real CDN still hosts (legal docs, etc.). Keep a short timeout
-            // so a dead CDN cannot stall login on the phone.
+            // A miss is remembered for a while, so a file the CDN does not have (or a CDN that is
+            // down) does not stall every request from the phone.
+            lock (_cdnMisses)
+                if (_cdnMisses.TryGetValue(rel, out var at) && DateTime.UtcNow - at < CdnMissMemory) return null;
+            byte[] data = null;
+            try { data = CdnFetch?.Invoke(rel); }
+            catch (Exception e) { _log("cdn miss " + rel + ": " + e.GetType().Name); }
+            if (data == null || data.Length == 0)
+            {
+                lock (_cdnMisses) _cdnMisses[rel] = DateTime.UtcNow;
+                return null;
+            }
             try
             {
-                var req = (HttpWebRequest)WebRequest.Create("https://prod.cloud.rockstargames.com/" + rel.Replace('\\', '/'));
-                req.Method = "GET";
-                req.Timeout = 8000;
-                req.ReadWriteTimeout = 8000;
-                req.UserAgent = "ros";
-                using (var resp = (HttpWebResponse)req.GetResponse())
-                using (var st = resp.GetResponseStream())
-                using (var ms = new MemoryStream())
-                {
-                    if (st == null) return null;
-                    st.CopyTo(ms);
-                    byte[] data = ms.ToArray();
-                    if (data.Length == 0) return null;
-                    try
-                    {
-                        Directory.CreateDirectory(Path.GetDirectoryName(diskPath));
-                        lock (_lock) File.WriteAllBytes(diskPath, data);
-                    }
-                    catch { /* cache is best-effort */ }
-                    _log("cdn cached " + rel + " (" + data.Length + " bytes)");
-                    return data;
-                }
+                Directory.CreateDirectory(Path.GetDirectoryName(diskPath));
+                lock (_lock) File.WriteAllBytes(diskPath, data);
             }
-            catch (Exception e)
+            catch { /* cache is best-effort */ }
+            _log("cdn cached " + rel + " (" + data.Length + " bytes)");
+            return data;
+        }
+
+        private static byte[] DownloadFromCdn(string rel)
+        {
+            // Short timeout so a dead CDN cannot stall login on the phone.
+            var req = (HttpWebRequest)WebRequest.Create("https://prod.cloud.rockstargames.com/" + rel.Replace('\\', '/'));
+            req.Method = "GET";
+            req.Timeout = 8000;
+            req.ReadWriteTimeout = 8000;
+            req.UserAgent = "ros";
+            using (var resp = (HttpWebResponse)req.GetResponse())
+            using (var st = resp.GetResponseStream())
+            using (var ms = new MemoryStream())
             {
-                _log("cdn miss " + rel + ": " + e.GetType().Name);
-                return null;
+                if (st == null) return null;
+                st.CopyTo(ms);
+                return ms.ToArray();
             }
         }
 

@@ -16,6 +16,9 @@ var srv=new ChopServer(sim2,"4321",()=>"\"game\":{\"status\":\"teste\",\"connect
 // ROS emulator (original iFruit app)
 var rosDir=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"chop-ros-test-"+Guid.NewGuid().ToString("N"));
 var ros=new RosEmulator(sim2,"4321",rosDir,null,()=>t); ros.PresenceHoldMs=0; srv.Ros=ros;
+// Stand-in for Rockstar's CDN (no internet in tests): only the Portuguese privacy policy exists there.
+int cdnCalls=0;
+ros.CdnFetch=rel=>{ cdnCalls++; return rel.EndsWith("legal/pp/pp_pt.xml") ? System.Text.Encoding.UTF8.GetBytes("<pp><Version>3</Version><Text>ORIGINAL</Text></pp>") : null; };
 string Http(string method,string url,string body=null,string ct=null){
   var req=(HttpWebRequest)WebRequest.Create(url); req.Method=method;
   if(body!=null){ var b=System.Text.Encoding.UTF8.GetBytes(body); req.ContentType=ct??"application/x-www-form-urlencoded"; using(var st=req.GetRequestStream()) st.Write(b,0,b.Length); }
@@ -69,9 +72,14 @@ var pkg=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/g
 Check(pkg.StartsWith("200 "), "ros: package zip stubbed");
 Check(Http("POST",B+"facebook.asmx/GetAppInfo","x=1").Contains("<Status>1</Status>"), "ros: facebook GetAppInfo ok");
 var legal=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/ios/legal/pp/pp_pt.xml");
-Check(legal.StartsWith("200 ") && legal.Contains("<pp>") && legal.Contains("<Version>"), "ros: legal pp_pt served");
-var tos=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/ios/legal/tos/tos_pt.xml");
-Check(tos.StartsWith("200 ") && tos.Contains("<tos>"), "ros: legal tos_pt served");
+Check(legal.StartsWith("200 ") && legal.Contains("ORIGINAL"), "ros: original privacy policy from the CDN: "+legal);
+Check(System.IO.File.Exists(System.IO.Path.Combine(rosDir,"ros-static","Titles","gta5ifruit","ios","legal","pp","pp_pt.xml")), "ros: original privacy policy cached on disk");
+int before=cdnCalls; Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/ios/legal/pp/pp_pt.xml");
+Check(cdnCalls==before, "ros: cached privacy policy served without the CDN");
+var tos=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/android/legal/tos/tos_pt.xml");
+Check(tos.StartsWith("200 ") && tos.Contains("<tos>") && tos.Contains("iFruit Revival"), "ros: local terms notice when the CDN lacks them: "+tos);
+before=cdnCalls; Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/android/legal/tos/tos_pt.xml");
+Check(cdnCalls==before, "ros: CDN miss remembered");
 Check(System.IO.File.ReadAllText(System.IO.Path.Combine(rosDir,"ros-log.txt")).Contains("password=***"), "ros: password redacted in log");
 Check(Http("GET","http://127.0.0.1:18765/api/state").StartsWith("401"), "api still needs PIN");
 Check(Http("POST","http://127.0.0.1:18765/api/set?happiness=12").StartsWith("401"), "api: manual edit needs PIN");
