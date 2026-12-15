@@ -9,15 +9,21 @@ Outputs (in binaries/out/):
   ifruit-revival.apk                patched, zipaligned, signed with our own key
   main.145.com.rockstargames.ifruit.obb  copy of main.98 under the name 1.11.44.3 expects
   patch.145.com.rockstargames.ifruit.obb copy of the placeholder patch
+  ifruit-platform-key.txt           the app's request-body key, read from YOUR copy of the APK; the PC
+                                    program needs it next to IFruitRevival.exe to read encrypted requests
+                                    (copied there automatically when external/bin/Release/net48 exists).
+                                    Rockstar's data: never commit it.
 
 Tools: Java, apktool.jar and uber-apk-signer.jar (paths below or via env vars).
 Usage: python apk/build.py
 """
+import base64
 import hashlib
 import os
 import shutil
 import subprocess
 import sys
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "binaries")
@@ -132,6 +138,30 @@ def apply_patches():
     run([sys.executable, os.path.join(ROOT, "apk", "patch_libifruit.py"), so])
 
 
+# Base64 "platform key" inside libifruit.so: [version 11][32 RC4 key][16 XOR key][16 hash key].
+# The app encrypts game-service request bodies with it (see shared/RosEmulator.cs, DecryptBody).
+PLATFORM_KEY_OFFSET = 0x4bf7d1
+PLATFORM_KEY_NAME = "ifruit-platform-key.txt"
+PROGRAM_DIR = os.path.join(ROOT, "external", "bin", "Release", "net48")
+
+
+def extract_platform_key():
+    with zipfile.ZipFile(SRC_APK) as z:
+        so = z.read("lib/arm64-v8a/libifruit.so")
+    end = so.index(b"\0", PLATFORM_KEY_OFFSET)
+    text = so[PLATFORM_KEY_OFFSET:end]
+    key = base64.b64decode(text)
+    if len(key) != 65 or key[0] != 11:
+        sys.exit("platform key not found at 0x%x" % PLATFORM_KEY_OFFSET)
+    targets = [os.path.join(OUT, PLATFORM_KEY_NAME)]
+    if os.path.isdir(PROGRAM_DIR):
+        targets.append(os.path.join(PROGRAM_DIR, PLATFORM_KEY_NAME))
+    for t in targets:
+        with open(t, "w", encoding="ascii") as f:
+            f.write(text.decode("ascii") + "\n")
+        print("wrote " + t)
+
+
 def ensure_keystore():
     if os.path.isfile(KEYSTORE):
         return
@@ -166,8 +196,15 @@ def main():
     shutil.copy(os.path.join(signed_dir, produced[0]), final)
     shutil.copy(MAIN_OBB, os.path.join(OUT, "main.145.com.rockstargames.ifruit.obb"))
     shutil.copy(PATCH_OBB, os.path.join(OUT, "patch.145.com.rockstargames.ifruit.obb"))
+    extract_platform_key()
     print("\nDone:\n  " + final + "\n  OBBs in " + OUT)
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--key-only"]:  # just (re)write the platform key, no APK build
+        if not os.path.isfile(SRC_APK) or sha256(SRC_APK) != SRC_APK_SHA256:
+            sys.exit("missing or unexpected: " + SRC_APK)
+        os.makedirs(OUT, exist_ok=True)
+        extract_platform_key()
+    else:
+        main()

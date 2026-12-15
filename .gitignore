@@ -10,3 +10,5 @@ binaries/*
 *.state
 *.pin
 *.original
+# Key read from the user's own APK by apk/build.py: Rockstar data, never commit
+ifruit-platform-key.txt

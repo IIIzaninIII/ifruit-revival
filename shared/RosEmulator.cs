@@ -80,6 +80,74 @@ namespace IFruitRevival
             if (File.Exists(_ticketsPath))
                 foreach (var t in File.ReadAllLines(_ticketsPath)) if (t.Trim().Length > 0) _tickets.Add(t.Trim());
             LoadAppSave();
+            LoadPlatformKey();
+        }
+
+        // ---------- Encrypted request bodies ----------
+        // The app encrypts game-service form bodies (licenseplates.asmx, ...) with the "platform key"
+        // built into libifruit.so: base64 of [version][32-byte RC4 key][16-byte XOR key][16-byte hash key].
+        // Body = 16-byte header + RC4(form) + 20-byte SHA-1. The per-request RC4 key is
+        // header XOR (first 16 RC4 keystream bytes of the RC4 key, XOR the XOR key).
+        // The key is Rockstar's, so it is not in this repository: apk/build.py reads it from the user's
+        // own APK into ifruit-platform-key.txt next to the program. Without it those bodies stay unreadable.
+        private byte[] _bodyMask;
+
+        private void LoadPlatformKey()
+        {
+            string file = Path.Combine(_dir, "ifruit-platform-key.txt");
+            if (!File.Exists(file)) { _log("no ifruit-platform-key.txt: encrypted requests (license plates) cannot be read"); return; }
+            try { SetPlatformKey(File.ReadAllText(file).Trim()); }
+            catch (Exception e) { _log("ifruit-platform-key.txt is not valid: " + e.Message); }
+        }
+
+        /// <summary>Base64 platform key (see above); throws if it is malformed.</summary>
+        public void SetPlatformKey(string base64)
+        {
+            byte[] k = Convert.FromBase64String(base64);
+            if (k.Length != 65) throw new FormatException("expected 65 bytes, got " + k.Length);
+            var rc4Key = new byte[32]; Array.Copy(k, 1, rc4Key, 0, 32);
+            byte[] mask = Rc4(rc4Key, new byte[16]);
+            for (int i = 0; i < 16; i++) mask[i] ^= k[33 + i];
+            _bodyMask = mask;
+        }
+
+        /// <summary>Plain form text of an encrypted body, or null if there is no key or it does not decode.</summary>
+        public string DecryptBody(byte[] body)
+        {
+            if (_bodyMask == null || body.Length < 16 + 20 + 1) return null;
+            var key = new byte[16];
+            for (int i = 0; i < 16; i++) key[i] = (byte)(body[i] ^ _bodyMask[i]);
+            var data = new byte[body.Length - 36];
+            Array.Copy(body, 16, data, 0, data.Length);
+            byte[] plain = Rc4(key, data);
+            foreach (byte b in plain) if (b < 0x20 || b > 0x7e) return null; // url-encoded form text only
+            string text = Encoding.ASCII.GetString(plain);
+            return text.IndexOf('=') > 0 ? text : null;
+        }
+
+        private static bool LooksPlain(byte[] body)
+        {
+            foreach (byte b in body) if ((b < 0x20 || b > 0x7e) && b != '\r' && b != '\n' && b != '\t') return false;
+            return true;
+        }
+
+        private static byte[] Rc4(byte[] key, byte[] data)
+        {
+            var s = new byte[256];
+            for (int i = 0; i < 256; i++) s[i] = (byte)i;
+            for (int i = 0, j = 0; i < 256; i++)
+            {
+                j = (j + s[i] + key[i % key.Length]) & 255;
+                byte t = s[i]; s[i] = s[j]; s[j] = t;
+            }
+            var o = new byte[data.Length];
+            for (int n = 0, i = 0, j = 0; n < data.Length; n++)
+            {
+                i = (i + 1) & 255; j = (j + s[i]) & 255;
+                byte t = s[i]; s[i] = s[j]; s[j] = t;
+                o[n] = (byte)(data[n] ^ s[(s[i] + s[j]) & 255]);
+            }
+            return o;
         }
 
         // ---------- Last save the iFruit app sent (read-only view for the web page) ----------
@@ -146,9 +214,15 @@ namespace IFruitRevival
         public RosResponse Handle(RosRequest r)
         {
             RosResponse resp;
+            bool decrypted = false;
+            if (r.Body.Length > 0 && !LooksPlain(r.Body))
+            {
+                string plain = DecryptBody(r.Body);
+                if (plain != null) { r.Body = Encoding.ASCII.GetBytes(plain); decrypted = true; }
+            }
             try { resp = Route(r); }
             catch (Exception e) { resp = RosResponse.Error("InternalError", e.GetType().Name, 500); }
-            Trace(r, resp);
+            Trace(r, resp, decrypted);
             return resp;
         }
 
@@ -188,6 +262,8 @@ namespace IFruitRevival
                 return RosResponse.Ok("<Clans Count=\"0\" />");
             if (pl.Contains("/facebook.asmx/"))
                 return RosResponse.Ok("<Result />");
+            if (pl.Contains("/licenseplates.asmx/"))
+                return LicensePlates(pl.Substring(pl.LastIndexOf('/') + 1), form);
 
             // DLC package ZIPs are gone from Rockstar's CDN (HTTP 500). Chop does not need
             // vehicle-horn packs — serve an empty list and empty ZIP stubs so download succeeds.
@@ -604,6 +680,126 @@ namespace IFruitRevival
             lock (_lock) return _tickets.Contains(t);
         }
 
+        // ---- licenseplates.asmx (LS Customs) ----
+        // The app reads a list of <LicensePlateInfo> elements, each with RockstarId, PlateText (up to
+        // 15 chars), PlateIndex and PlateData. The first one's PlateData holds
+        // modCount="n",selectedPlate="n"; an empty list crashes the app (out_of_range), so there is
+        // always at least one plate. Plates live in licenseplates.txt next to the program:
+        // first line "modCount selectedPlate", then one plate text per line.
+        private const string DefaultPlate = "00000000";
+
+        private RosResponse LicensePlates(string op, Dictionary<string, string> form)
+        {
+            lock (_lock)
+            {
+                int modCount, selected;
+                var plates = LoadPlates(out modCount, out selected);
+                switch (op)
+                {
+                    case "get":
+                        var sb = new StringBuilder();
+                        for (int i = 0; i < plates.Count; i++)
+                            sb.Append("<LicensePlateInfo><RockstarId>").Append(RockstarId)
+                              .Append("</RockstarId><PlateText>").Append(WebUtility.HtmlEncode(plates[i]))
+                              .Append("</PlateText><PlateIndex>").Append(i)
+                              .Append("</PlateIndex><PlateData>")
+                              // Raw quotes: the app finds the values with strstr, it does not decode entities.
+                              .Append(i == 0 ? "modCount=\"" + modCount + "\",selectedPlate=\"" + selected + "\"" : "SPPlate")
+                              .Append("</PlateData></LicensePlateInfo>");
+                        return RosResponse.Ok(sb.ToString());
+                    case "isvalid":   // what the Plates tab calls (form: plateText)
+                    case "checktext": // form: text
+                        // Without the platform key the body is unreadable: then accept the text
+                        // (the app already checks length and characters itself).
+                        string asked = Get(form, "plateText") ?? Get(form, "text");
+                        bool ok = asked == null || PlateTextValid(asked.Trim());
+                        return RosResponse.Ok("<IsValid>" + (ok ? "true" : "false") + "</IsValid><IsProfane>false</IsProfane>" +
+                                              "<IsReserved>false</IsReserved><IsMalformed>" + (ok ? "false" : "true") + "</IsMalformed>");
+                    case "change":
+                    {
+                        if (Get(form, "plateText") == null) { _log("plate change: body unreadable (no platform key?)"); return RosResponse.Ok(); }
+                        string text = Get(form, "plateText").Trim().ToUpperInvariant();
+                        if (!PlateTextValid(text)) return RosResponse.Error("InvalidArgument", "licensePlateText");
+                        if (plates.Contains(text)) return RosResponse.Error("AlreadyExists", "PLATE_ALREADY_EXISTS");
+                        plates.Add(text);
+                        PlateDataInto(form, ref modCount, ref selected);
+                        SavePlates(plates, modCount, Math.Min(selected, plates.Count - 1));
+                        _log("plate added: " + text);
+                        return RosResponse.Ok();
+                    }
+                    case "changenoinsert":
+                    {
+                        if (Get(form, "newPlateText") == null) { _log("plate rename: body unreadable (no platform key?)"); return RosResponse.Ok(); }
+                        string old = (Get(form, "oldPlateText") ?? "").Trim().ToUpperInvariant();
+                        string text = Get(form, "newPlateText").Trim().ToUpperInvariant();
+                        if (!PlateTextValid(text)) return RosResponse.Error("InvalidArgument", "licensePlateText");
+                        int at = plates.IndexOf(old);
+                        if (at < 0) return RosResponse.Error("DoesNotExist", "Plate");
+                        if (text != old && plates.Contains(text)) return RosResponse.Error("AlreadyExists", "PLATE_ALREADY_EXISTS");
+                        plates[at] = text;
+                        modCount++;
+                        PlateDataInto(form, ref modCount, ref selected);
+                        SavePlates(plates, modCount, selected);
+                        _log("plate renamed: " + old + " -> " + text);
+                        return RosResponse.Ok();
+                    }
+                    case "deleteplate":
+                    {
+                        string text = (Get(form, "plateText") ?? "").Trim().ToUpperInvariant();
+                        int at = plates.IndexOf(text);
+                        if (at <= 0) return RosResponse.Error("NotAllowed", "Plate"); // the first one stays
+                        plates.RemoveAt(at);
+                        SavePlates(plates, modCount, Math.Min(selected, plates.Count - 1));
+                        return RosResponse.Ok();
+                    }
+                }
+                return RosResponse.Error("DoesNotExist", null, 404);
+            }
+        }
+
+        // plateData from the app: modCount="n",selectedPlate="n" (either may be missing).
+        private static void PlateDataInto(Dictionary<string, string> form, ref int modCount, ref int selected)
+        {
+            string data = Get(form, "plateData") ?? "";
+            var m = Regex.Match(data, "modCount=\"(\\d+)\"");
+            if (m.Success) modCount = int.Parse(m.Groups[1].Value);
+            m = Regex.Match(data, "selectedPlate=\"(\\d+)\"");
+            if (m.Success) selected = int.Parse(m.Groups[1].Value);
+        }
+
+        // 1 to 8 characters, letters, digits and spaces (what the game's plates can show).
+        private static bool PlateTextValid(string t) =>
+            !string.IsNullOrWhiteSpace(t) && t.Length <= 8 && Regex.IsMatch(t, "^[A-Za-z0-9 ]+$");
+
+        private List<string> LoadPlates(out int modCount, out int selected)
+        {
+            modCount = 0; selected = 0;
+            var plates = new List<string>();
+            string file = Path.Combine(_dir, "licenseplates.txt");
+            if (File.Exists(file))
+            {
+                var lines = File.ReadAllLines(file);
+                if (lines.Length > 0)
+                {
+                    var head = lines[0].Split(' ');
+                    if (head.Length > 0) int.TryParse(head[0], out modCount);
+                    if (head.Length > 1) int.TryParse(head[1], out selected);
+                }
+                for (int i = 1; i < lines.Length; i++)
+                    if (PlateTextValid(lines[i])) plates.Add(lines[i].ToUpperInvariant());
+            }
+            if (plates.Count == 0) plates.Add(DefaultPlate);
+            selected = Math.Max(0, Math.Min(selected, plates.Count - 1));
+            return plates;
+        }
+
+        private void SavePlates(List<string> plates, int modCount, int selected)
+        {
+            var lines = new List<string> { modCount + " " + selected };
+            lines.AddRange(plates);
+            File.WriteAllLines(Path.Combine(_dir, "licenseplates.txt"), lines);
+        }
+
         private string TicketXml(string ticket, string email)
         {
             long now = _now();
@@ -699,7 +895,7 @@ namespace IFruitRevival
             return sb.ToString();
         }
 
-        private void Trace(RosRequest r, RosResponse resp)
+        private void Trace(RosRequest r, RosResponse resp, bool decrypted)
         {
             try
             {
@@ -712,8 +908,9 @@ namespace IFruitRevival
                 if (r.Body.Length > 0)
                 {
                     string body = Encoding.UTF8.GetString(r.Body, 0, Math.Min(r.Body.Length, 8192));
-                    body = Regex.Replace(body, "(password=)[^&]*", "$1***", RegexOptions.IgnoreCase);
-                    sb.Append("  body (").Append(r.Body.Length).Append(" bytes): ").AppendLine(body);
+                    body = Regex.Replace(body, "((?:password|ticket)=)[^&]*", "$1***", RegexOptions.IgnoreCase);
+                    sb.Append("  body (").Append(r.Body.Length).Append(" bytes").Append(decrypted ? ", decrypted" : "")
+                      .Append("): ").AppendLine(body);
                 }
                 sb.Append("  -> ").Append(resp.Code).Append(' ').Append(resp.ContentType).Append(": ")
                   .AppendLine(Encoding.UTF8.GetString(resp.Body, 0, Math.Min(resp.Body.Length, 2048)));

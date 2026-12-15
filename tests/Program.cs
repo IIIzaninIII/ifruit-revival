@@ -100,5 +100,26 @@ var ed=Http("POST","http://127.0.0.1:18765/api/set?happiness=12&credits=-5&train
 var es=sim2.Snapshot(); Check(ed.Contains("\"ok\":true") && Math.Abs(es.Happiness-12)<0.01 && es.Credits==0 && es.TrainingLevel==4 && es.Collar==3, "api: manual edit applied and clamped: "+ed);
 Check(Http("POST","http://127.0.0.1:18765/api/set").Contains("\"ok\":false"), "api: empty edit rejected");
 Check(Http("POST","http://127.0.0.1:18765/api/action/feed").StartsWith("404"), "api: minigame actions removed");
+// Encrypted game-service bodies (license plates), with a made-up platform key (the real one is Rockstar's).
+{
+  byte[] Rc4(byte[] key, byte[] data){ var S=new byte[256]; for(int i=0;i<256;i++) S[i]=(byte)i;
+    for(int i=0,j=0;i<256;i++){ j=(j+S[i]+key[i%key.Length])&255; (S[i],S[j])=(S[j],S[i]); }
+    var o=new byte[data.Length]; for(int n=0,i=0,j=0;n<data.Length;n++){ i=(i+1)&255; j=(j+S[i])&255; (S[i],S[j])=(S[j],S[i]); o[n]=(byte)(data[n]^S[(S[i]+S[j])&255]); } return o; }
+  var pk=new byte[65]; pk[0]=11; for(int i=1;i<65;i++) pk[i]=(byte)(i*7+3);
+  ros.SetPlatformKey(Convert.ToBase64String(pk));
+  var rk=new byte[32]; Array.Copy(pk,1,rk,0,32); var mask=Rc4(rk,new byte[16]); for(int i=0;i<16;i++) mask[i]^=pk[33+i];
+  byte[] Enc(string form){ var key=new byte[16]; for(int i=0;i<16;i++) key[i]=(byte)(0x90+i*13);
+    var head=new byte[16]; for(int i=0;i<16;i++) head[i]=(byte)(key[i]^mask[i]);
+    var c=Rc4(key,System.Text.Encoding.ASCII.GetBytes(form)); var b=new byte[16+c.Length+20];
+    Array.Copy(head,b,16); Array.Copy(c,0,b,16,c.Length); return b; }
+  RosResponse Plate(string op,string form)=>ros.Handle(new RosRequest{Method="POST",Host="prod.ros.rockstargames.com",
+    Path="/gta5ifruit/11/gameservices/licenseplates.asmx/"+op,Body=Enc(form)});
+  string Txt(RosResponse x)=>System.Text.Encoding.UTF8.GetString(x.Body);
+  Check(ros.DecryptBody(Enc("ticket=T&plateText=KKJ"))=="ticket=T&plateText=KKJ", "ros: encrypted body decrypts");
+  Check(Txt(Plate("IsValid","ticket=T&plateText=BAD-PLATE!")).Contains("<IsValid>false"), "ros: IsValid reads the encrypted plate text");
+  var rn=Plate("ChangeNoInsert","ticket=T&oldPlateText=00000000&newPlateText=KKJ&plateData=modCount%3d%221%22%2cselectedPlate%3d%220%22");
+  var g=Txt(ros.Handle(new RosRequest{Method="POST",Host="prod.ros.rockstargames.com",Path="/gta5ifruit/11/gameservices/licenseplates.asmx/Get"}));
+  Check(Txt(rn).Contains("<Status>1") && g.Contains("<PlateText>KKJ</PlateText>") && g.Contains("modCount=\"1\""), "ros: plate rename saved: "+g);
+}
 Console.WriteLine(fails==0?"CORE OK":"CORE FAILS "+fails);
 srv.Dispose(); return fails;

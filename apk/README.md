@@ -31,6 +31,13 @@ python apk/build.py
 
 Output in `binaries/out/`: `ifruit-revival.apk`, `main.145…obb`, `patch.145…obb`.
 
+It also writes `ifruit-platform-key.txt`, read from your copy of the APK, to `binaries/out/` and next to
+`IFruitRevival.exe` (when `external/bin/Release/net48` exists). The app encrypts game-service request
+bodies (LS Customs plates) with this key: RC4 with a per-request key, see `DecryptBody` in
+`shared/RosEmulator.cs`. Without the file the plates still work in the app, but the PC cannot read or
+keep them. The key is Rockstar's, so it is never committed. To write only the key:
+`python apk/build.py --key-only`.
+
 ## Install on the phone
 
 USB debugging on, phone connected (`adb devices` lists it). If more than one device is listed, set
