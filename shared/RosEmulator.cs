@@ -292,7 +292,7 @@ namespace IFruitRevival
         }
 
         /// <summary>The app's start-up config (v3_appconfig_and.xml), written for iFruit Revival:
-        /// home screen with Chop and the settings only, no sunset dialog. Background and icon names
+        /// home screen with every original item, no sunset dialog. Background and icon names
         /// refer to images inside the app.</summary>
         public static string AppConfigXml()
         {
@@ -301,20 +301,36 @@ namespace IFruitRevival
               .Append("<ifruit_version>0.0.10.0</ifruit_version>\n")
               .Append("<save_data_delay>120</save_data_delay>\n")
               .Append("<sign_in_delay>30</sign_in_delay>\n")
-              .Append("<manual_app_enabled>0</manual_app_enabled>\n")
-              .Append("<snapmatic_app_enabled>0</snapmatic_app_enabled>\n")
+              .Append("<manual_app_enabled>1</manual_app_enabled>\n")
+              .Append("<snapmatic_app_enabled>1</snapmatic_app_enabled>\n")
               .Append("<long_polling_enabled>0</long_polling_enabled>\n")
               .Append("<use_new_auth_method>1</use_new_auth_method>\n")
               .Append("<use_https_enabled>1</use_https_enabled>\n")
               .Append("<appbackgrounds>\n");
             for (int i = 1; i <= 5; i++) sb.Append("  <background>CELL_BACKGROUND").Append(i).Append("</background>\n");
             sb.Append("</appbackgrounds>\n<appicons>\n");
-            Action<int, string, string, string, int> icon = (id, label, size, image, fit) =>
+            Action<int, string, string, string, int, string> icon = (id, label, size, image, fit, link) =>
                 sb.Append("  <icon>\n    <id>").Append(id).Append("</id>\n    <label>").Append(label)
                   .Append("</label>\n    <size>").Append(size).Append("</size>\n    <image>").Append(image)
-                  .Append("</image>\n    <fitToBounds>").Append(fit).Append("</fitToBounds>\n    <enabled>1</enabled>\n  </icon>\n");
-            icon(1, "ChopTheDogKey", "30.0", "CELL_CELL_BUTTON_CHOP", 1);
-            icon(5, "SettingsTitleKey", "30.0", "CELL_CELL_BUTTON_SETTINGS", 0);
+                  .Append("</image>\n    <fitToBounds>").Append(fit).Append("</fitToBounds>\n    <enabled>1</enabled>\n")
+                  .Append(link == null ? "" : "    " + link + "\n").Append("  </icon>\n");
+            Func<string, string> url = u => "<link type=\"url\" value=\"" + u + "\" />";
+            Func<string, string> play = pkg => "<link type=\"app\" src=\"PLAY\" alt=\"" + pkg + "\" value=\"" + pkg + "\" />";
+            icon(0, "LSCustomsKey", "30.0", "CELL_CELL_BUTTON_LS", 1, null);
+            icon(1, "ChopTheDogKey", "30.0", "CELL_CELL_BUTTON_CHOP", 1, null);
+            icon(5, "SettingsTitleKey", "30.0", "CELL_CELL_BUTTON_SETTINGS", 0, null);
+            // Shortcuts: web pages and the other games' Play Store pages (nothing served by us).
+            icon(3, "SocialClubSettingsKey", "22.5", "CELL_CELL_BUTTON_SC", 0, url("https://socialclub.rockstargames.com/"));
+            icon(2, "Store", "22.5", "CELL_CELL_BUTTON_RS", 0, url("https://www.rockstarwarehouse.com/"));
+            icon(14, "GTA LCS", "22.5", "CELL_BUTTON_GTALCS", 0, play("com.rockstargames.gtalcs"));
+            icon(7, "GTA III", "22.5", "CELL_CELL_BUTTON_GTA3", 0, play("com.rockstar.gta3"));
+            icon(8, "Vice City", "22.5", "CELL_CELL_BUTTON_GTAVICE", 0, play("com.rockstargames.gtavc"));
+            icon(11, "San Andreas", "22.5", "CELL_CELL_BUTTON_GTASA", 0, play("com.rockstargames.gtasa"));
+            icon(13, "GTA CTW", "22.5", "CELL_BUTTON_CTW", 0, play("com.rockstargames.gtactw"));
+            icon(4, "GTA V", "22.5", "CELL_CELL_BUTTON_V", 0, null);
+            icon(10, "GTAV Manual", "22.5", "CELL_CELL_BUTTON_MANUAL", 0, play("com.rockstargames.gtavmanual"));
+            icon(9, "Snapmatic", "22.5", "CELL_CELL_BUTTON_MEDIA", 0, url("https://socialclub.rockstargames.com/games/gtav/snapmatic/"));
+            icon(6, "Lifeinvader", "22.5", "CELL_CELL_BUTTON_LIFEINVADER", 0, url("https://www.lifeinvader.com/"));
             return sb.Append("</appicons>\n<kill_switch>0</kill_switch>\n</appconfig>\n").ToString();
         }
 

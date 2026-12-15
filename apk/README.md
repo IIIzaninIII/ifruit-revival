@@ -91,6 +91,24 @@ adb shell "run-as com.rockstargames.ifruit sh -c 'mkdir -p /sdcard/Android/data/
    clamped to 0..100 / training 0..4) and reads `GTA5/dog/gamesc.json`, which the server builds from
    the current simulation, i.e. what the game side has.
 
+### Home screen
+
+The server's start-up config lists the same 15 items as Rockstar's last one, in two pages. Tested
+on Android 17 in December 2026:
+
+| Item | What it does | State |
+|---|---|---|
+| Chop The Dog, Settings | Run inside the app | Work |
+| GTA LCS, GTA III, Vice City, San Andreas, GTA CTW, GTAV Manual | Open the game's Play Store page (or the game itself if installed) | Work; all pages still exist |
+| Store | Opens the Rockstar Store in the browser | Works |
+| GTA V | Opens the GTA V page on rockstargames.com (address built into the app) | Works |
+| Social Club, Snapmatic, Lifeinvader | Open the browser; the old pages are gone and Rockstar redirects to its home or games page | Open a generic page |
+| LS Customs | Asks the server for license plates (`licenseplates.asmx/Get`), gets 404 and goes back to the home screen | Does not work |
+
+- GTA LCS and GTA CTW show a generic beach image: their icons are not in the 1.10 OBB we use.
+- The web links depend on Rockstar's sites. If they go away, those items open an error page;
+  the rest of the app is not affected.
+
 ## Debug
 
 ```powershell
