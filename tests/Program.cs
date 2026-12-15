@@ -121,5 +121,15 @@ Check(Http("POST","http://127.0.0.1:18765/api/action/feed").StartsWith("404"), "
   var g=Txt(ros.Handle(new RosRequest{Method="POST",Host="prod.ros.rockstargames.com",Path="/gta5ifruit/11/gameservices/licenseplates.asmx/Get"}));
   Check(Txt(rn).Contains("<Status>1") && g.Contains("<PlateText>KKJ</PlateText>") && g.Contains("modCount=\"1\""), "ros: plate rename saved: "+g);
 }
+// LS Customs orders from the app's car file (made-up values).
+{
+  var orders=CarOrder.Parse("{version:1,\"ownerID\":\"X\",\"plate\":{\"9\":\"3\",\"carPlateText\":\"ABC1\"},\"sp2_order\":{\"0\":\"777\",\"1\":\"-12345\",\"7\":\"2\",\"cost\":\"10\"},\"sp0_order\":{\"0\":\"5\",\"1\":\"0\"}}");
+  Check(orders.Count==1 && orders[0].Character==2 && orders[0].Uid==777 && orders[0].Model==-12345 && orders[0].PlateText=="ABC1" && orders[0].PlateBack==3 && orders[0].Fields["7"]=="2", "car: app order parsed, empty one skipped");
+  Check(CarOrder.Parse("not a car file").Count==0, "car: other text gives no orders");
+  var lp=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"ifr-ledger-"+Guid.NewGuid().ToString("N")+".txt");
+  new CarOrderLedger(lp).MarkApplied(777);
+  Check(new CarOrderLedger(lp).Applied(777) && !new CarOrderLedger(lp).Applied(778), "car: applied orders remembered");
+  System.IO.File.Delete(lp);
+}
 Console.WriteLine(fails==0?"CORE OK":"CORE FAILS "+fails);
 srv.Dispose(); return fails;

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 
@@ -21,9 +22,8 @@ namespace IFruitRevival
             bool offline = Array.Exists(args, a => a.Equals("--offline", StringComparison.OrdinalIgnoreCase));
             // --read-only: find the game's app data and log it, but never write to the game.
             bool readOnly = Array.Exists(args, a => a.Equals("--read-only", StringComparison.OrdinalIgnoreCase));
-            // --write-car-order: EXPERIMENT, put the last LS Customs app order (cloud/..._GTA5_car_appsc.json)
-            // into the game once, as if the game had read it from the app.
-            bool writeCarOrder = Array.Exists(args, a => a.Equals("--write-car-order", StringComparison.OrdinalIgnoreCase));
+            // --log-car-orders: append every change of the game's three story car orders to car-orders.txt.
+            bool logCarOrders = Array.Exists(args, a => a.Equals("--log-car-orders", StringComparison.OrdinalIgnoreCase));
             Console.Title = "iFruit Revival";
             string dir = AppDomain.CurrentDomain.BaseDirectory;
             // Files from before the rename (ChopApp.*) are taken over once, so nothing is lost.
@@ -102,59 +102,52 @@ namespace IFruitRevival
             Console.CancelKeyPress += (o, e) => saveIfChanged();
             AppDomain.CurrentDomain.ProcessExit += (o, e) => saveIfChanged();
 
-            // Car orders (LS Customs app): read-only research. Every change of the three story orders is
-            // appended to car-orders.txt so it can be compared with what the app sent.
+            // Car orders (LS Customs in the iFruit app). The app uploads them to the cloud file below; each new
+            // one is written into the game, where LS Customs offers it ("Process order"). Applied orders are
+            // remembered in car-orders-applied.txt so they are never delivered twice.
+            string carFile = Path.Combine(dir, "cloud", "members_sc_" + RosEmulator.RockstarId + "_GTA5_car_appsc.json");
+            var ledger = new CarOrderLedger(Path.Combine(dir, "car-orders-applied.txt"));
+            var carSaid = new Dictionary<int, int>(); // character -> uid already reported as waiting
+            DateTime carFileTime = DateTime.MinValue;
+            List<CarOrder> appOrders = new List<CarOrder>();
+            long nextCarCheck = 0;
             string carOrdersPath = Path.Combine(dir, "car-orders.txt");
             string lastCarOrders = null;
-            long nextCarCheck = 0;
-            Action checkCarOrders = () =>
+            Action deliverCarOrders = () =>
             {
-                if ((long)(Stopwatch.GetTimestamp() / (Stopwatch.Frequency / 1000)) < nextCarCheck) return;
-                nextCarCheck = (long)(Stopwatch.GetTimestamp() / (Stopwatch.Frequency / 1000)) + (writeCarOrder ? 1000 : 5000);
+                long nowMs = Stopwatch.GetTimestamp() / (Stopwatch.Frequency / 1000);
+                if (nowMs < nextCarCheck) return;
+                nextCarCheck = nowMs + 2000;
+                try
+                {
+                    var t = File.Exists(carFile) ? File.GetLastWriteTimeUtc(carFile) : DateTime.MinValue;
+                    if (t != carFileTime) { carFileTime = t; appOrders = t == DateTime.MinValue ? new List<CarOrder>() : CarOrder.Parse(File.ReadAllText(carFile)); }
+                }
+                catch (IOException) { return; } // the server is writing it; next time
+                foreach (var o in appOrders)
+                {
+                    if (ledger.Applied(o.Uid)) continue;
+                    if (mem.CarOrderUid(o.Character) == o.Uid)
+                    {
+                        if (mem.CarOrderWaiting(o.Character))
+                        {
+                            if (!carSaid.TryGetValue(o.Character, out int said) || said != o.Uid)
+                            {
+                                carSaid[o.Character] = o.Uid;
+                                Log("Car order for " + o.Who + " (plate \"" + o.PlateText + "\") is waiting at LS Customs: drive the same car in, clean and undamaged.");
+                            }
+                        }
+                        else { ledger.MarkApplied(o.Uid); Log("LS Customs applied the car order for " + o.Who + "."); }
+                        continue;
+                    }
+                    if (mem.WriteCarOrder(o, Log)) Log("Car order from the app sent to the game for " + o.Who + ".");
+                }
+                if (!logCarOrders) return;
                 string dump = mem.DumpCarOrders();
                 string body = dump.Substring(dump.IndexOf('\n') + 1); // without the address line
                 if (body == lastCarOrders) return;
-                bool first = lastCarOrders == null;
                 lastCarOrders = body;
                 File.AppendAllText(carOrdersPath, "==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n" + dump);
-                Log(first ? "Car orders saved to car-orders.txt." : "Car orders changed in the game (see car-orders.txt).");
-            };
-
-            int orderTries = 0, orderChar = -1, orderUid = 0;
-            long orderCheckUntil = 0;
-            Action carOrderExperiment = () =>
-            {
-                if (!writeCarOrder || orderTries >= 5) return;
-                long nowMs = (long)(Stopwatch.GetTimestamp() / (Stopwatch.Frequency / 1000));
-                if (orderChar >= 0)
-                {
-                    if (mem.CarOrderUid(orderChar) == orderUid) { if (nowMs > orderCheckUntil) { Log("Car order is still in the game after 30 s."); orderTries = 5; } return; }
-                    Log("The game replaced the car order (uid " + mem.CarOrderUid(orderChar) + "); writing it again.");
-                }
-                string file = Path.Combine(dir, "cloud", "members_sc_" + RosEmulator.RockstarId + "_GTA5_car_appsc.json");
-                if (!File.Exists(file)) { Log("No car order from the app yet (" + Path.GetFileName(file) + ")."); orderTries = 5; return; }
-                string json = File.ReadAllText(file);
-                var m = System.Text.RegularExpressions.Regex.Match(json, "\"sp([0-2])_order\"\\s*:\\s*\\{([^}]*)\\}");
-                if (!m.Success) { Log("The app's car file has no story-mode order."); orderTries = 5; return; }
-                var order = new System.Collections.Generic.Dictionary<string, string>();
-                foreach (System.Text.RegularExpressions.Match kv in System.Text.RegularExpressions.Regex.Matches(m.Groups[2].Value, "\"([^\"]+)\"\\s*:\\s*\"([^\"]*)\""))
-                    order[kv.Groups[1].Value] = kv.Groups[2].Value;
-                var pm = System.Text.RegularExpressions.Regex.Match(json, "\"plate\"\\s*:\\s*\\{([^}]*)\\}");
-                string plate = null; int back = 0;
-                if (pm.Success)
-                {
-                    var t = System.Text.RegularExpressions.Regex.Match(pm.Groups[1].Value, "\"carPlateText\"\\s*:\\s*\"([^\"]*)\"");
-                    if (t.Success) plate = t.Groups[1].Value;
-                    var bk = System.Text.RegularExpressions.Regex.Match(pm.Groups[1].Value, "\"9\"\\s*:\\s*\"(\\d+)\"");
-                    if (bk.Success) back = int.Parse(bk.Groups[1].Value);
-                }
-                int c = int.Parse(m.Groups[1].Value);
-                orderTries++;
-                if (mem.WriteCarOrder(c, order, plate, back, Log))
-                {
-                    orderChar = c; orderUid = mem.CarOrderUid(c); orderCheckUntil = nowMs + 30000;
-                    Log("Car order written for " + new[] { "Michael", "Franklin", "Trevor" }[c] + ": model " + order["1"] + ", plate \"" + plate + "\" (try " + orderTries + ").");
-                }
             };
 
             bool running = true;
@@ -189,8 +182,8 @@ namespace IFruitRevival
                             }
                         }
                         if (paused) { status = "paused (original values restored)"; Thread.Sleep(1000); continue; }
-                        if (readOnly) { status = "connected (read-only)"; carOrderExperiment(); checkCarOrders(); }
-                        else if (mem.Write(sim.Snapshot())) { status = "connected"; carOrderExperiment(); checkCarOrders(); }
+                        if (readOnly) status = "connected (read-only)";
+                        else if (mem.Write(sim.Snapshot())) { status = "connected"; deliverCarOrders(); }
                         else status = "write failed; searching again";
                     }
                     catch (Exception e) { Log("Error: " + e.Message); mem.Detach(); }

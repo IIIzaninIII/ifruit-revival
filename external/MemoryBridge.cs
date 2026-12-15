@@ -335,32 +335,36 @@ namespace IFruitRevival
         };
 
         /// <summary>
-        /// EXPERIMENT: puts an app order into the game in the state social_controller leaves it in after
-        /// accepting it (f_33 = 0, f_36 = 1, f_35 = 0). In story mode social_controller never gets that far
-        /// (it waits for APP_HAS_SYNCED_DATA("car"), which needs Rockstar's cloud), but carmod_shop.c reads
-        /// this state by itself: driving a car of the same model into LS Customs offers the app order
-        /// (CMOD_MAIN_0) and applying it sets the plate (f_28, f_32) and the mods (func_3004).
-        /// Returns false if not connected or an order is already waiting.
+        /// Puts an app order into the game in the state social_controller leaves it in after accepting it
+        /// (f_33 = 0, f_36 = 1, f_35 = 0). In story mode social_controller never gets that far (it waits for
+        /// APP_HAS_SYNCED_DATA("car"), which needs Rockstar's cloud), but carmod_shop.c reads this state by
+        /// itself: driving an undamaged car of the same model into LS Customs offers the app order ("Process
+        /// order", CMOD_MAIN_0); applying it sets the plate (f_28, f_32) and the mods (func_3004) and clears
+        /// f_36. An order still waiting at LS Customs is replaced. Returns false if not connected or if the
+        /// game itself is handling an order for this character (f_33).
         /// </summary>
-        public bool WriteCarOrder(int character, IDictionary<string, string> order, string plateText, int plateBack, Action<string> log)
+        public bool WriteCarOrder(CarOrder order, Action<string> log)
         {
-            if (!StillValid() || character < 0 || character > 2) return false;
-            int b = 131 + character * 41;
-            if (ReadI32(Slot(b + 33)) != 0 || ReadI32(Slot(b + 36)) != 0) { log?.Invoke("An order is already waiting for this character."); return false; }
+            if (!StillValid() || order == null || order.Character < 0 || order.Character > 2) return false;
+            int b = 131 + order.Character * 41;
+            if (ReadI32(Slot(b + 33)) != 0) { log?.Invoke("The game is handling another car order for " + order.Who + "."); return false; }
             bool ok = true;
             foreach (var (key, field) in OrderMap)
-                if (order.TryGetValue(key, out var s) && int.TryParse(s, out int v)) ok &= WriteSlot(Slot(b + field), v);
+                if (order.Fields.TryGetValue(key, out var s) && int.TryParse(s, out int v)) ok &= WriteSlot(Slot(b + field), v);
             var text = new byte[32];
-            var t = System.Text.Encoding.ASCII.GetBytes((plateText ?? "").ToUpperInvariant());
+            var t = System.Text.Encoding.ASCII.GetBytes((order.PlateText ?? "").ToUpperInvariant());
             Array.Copy(t, text, Math.Min(t.Length, 8));
             ok &= WriteProcessMemory(_h, (IntPtr)Slot(b + 28), text, (IntPtr)32, out _);
-            ok &= WriteSlot(Slot(b + 32), plateBack >= 0 && plateBack <= 5 ? plateBack : 0);
+            ok &= WriteSlot(Slot(b + 32), order.PlateBack >= 0 && order.PlateBack <= 5 ? order.PlateBack : 0);
             foreach (int f in new[] { 33, 34, 35, 37, 38, 39, 40 }) ok &= WriteSlot(Slot(b + f), 0);
             ok &= WriteSlot(Slot(b + 36), 1); // last: "accepted, waiting at LS Customs"
             return ok;
         }
 
         public int CarOrderUid(int character) => ReadI32(Slot(131 + character * 41 + 26));
+
+        /// <summary>True while an order is waiting at LS Customs for this character (f_36).</summary>
+        public bool CarOrderWaiting(int character) => ReadI32(Slot(131 + character * 41 + 36)) != 0;
 
         string Flags(int at) => ReadI64(Slot(at)) + " [" + ReadI64(Slot(at + 1)) + "," + ReadI64(Slot(at + 2)) + "," + ReadI64(Slot(at + 3)) + "]";
 

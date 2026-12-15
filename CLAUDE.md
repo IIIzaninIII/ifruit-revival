@@ -58,8 +58,11 @@ the scan picks that one. With several candidates left it writes nothing. `--read
 at f_28, plate back f_32...). social_controller's own processing needs Rockstar's cloud and never runs,
 so `MemoryBridge.WriteCarOrder` writes the order already accepted (`f_36` = 1). carmod_shop then offers
 "Process order" when that character drives in with the same model **and the car needs no repair**,
-applies it and clears `f_36`. Experimental: `--write-car-order` writes the order found in the server's
-cloud folder; console command `cars` dumps the orders.
+applies it and clears `f_36`. `external/Program.cs` does this automatically: each new order in the app's
+cloud file is written into the game (`shared/CarOrder.cs` parses it); applied order uids go to
+`car-orders-applied.txt` so they are never delivered twice. Verified in game. `cars` dumps the orders;
+`--log-car-orders` records every change in `car-orders.txt`. Not done yet: the app also asks for
+`GTA5/car/gamesc.json` (game → app car list) and gets 404.
 
 ## Original APK (in progress; see docs/apk-analysis.md and apk/README.md)
 
