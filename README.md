@@ -10,7 +10,7 @@ the game and of the iFruit APK/OBB; none of Rockstar's files are in this reposit
 - `external/` — the PC program (`IFruitRevival.exe`): fake Social Club server for the app, web viewer,
   and the bridge that writes Chop's data into the game's memory (no ScriptHookV needed).
 - `apk/` — builds the patched iFruit APK that talks to the PC instead of Rockstar (see `apk/README.md`).
-- `shared/` — Chop rules, the local HTTP server (port 8765, PIN) and the Social Club emulator.
+- `shared/` — Chop rules, the local HTTP server (port 8765) and the Social Club emulator.
 - `web/` — viewer for Chop's values, with an opt-in manual edit mode.
 - `mod/` — the same bridge as a ScriptHookVDotNet mod (F7 menu), for when ScriptHookV supports your build.
 - `tests/` — logic and server tests.
@@ -20,7 +20,8 @@ Full context and next steps: `CLAUDE.md`.
 
 ## Using it
 1. Start GTA V (BattlEye off) and load your story mode save.
-2. Run `IFruitRevival.exe`. It shows the address for the phone and the PIN.
+2. Run `IFruitRevival.exe`. It shows the address for the phone. There is no PIN or
+   password: anyone on your home network can open the viewer, so only run it on a network you trust.
 3. On the phone, use the patched iFruit app (see `apk/README.md`), or open the address in a browser
    to see Chop's values.
 4. Console commands: `max` | `h <0-100>` | `t <0-4>` | `c <n>` | `status` | `scan` |
@@ -30,7 +31,7 @@ Full context and next steps: `CLAUDE.md`.
 `IFruitRevival.exe --offline` ignores Rockstar's servers completely (to check that the app still works
 if they go away).
 
-Data from versions named ChopApp (`ChopApp.state`, `.pin`, `.original`) is picked up automatically.
+Data from versions named ChopApp (`ChopApp.state`, `.original`) is picked up automatically.
 
 ## Build
 ```

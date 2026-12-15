@@ -20,7 +20,6 @@ namespace IFruitRevival
         private readonly ChopSim _sim;
         private readonly ChopServer _server;
         private readonly string _statePath;
-        private readonly string _pin;
         private readonly int _port;
         private readonly string _url;
         private readonly Keys _menuKey;
@@ -50,19 +49,12 @@ namespace IFruitRevival
             _port = Settings.GetValue("Server", "Port", 8765);
             bool lan = Settings.GetValue("Server", "AllowLan", true);
             _menuKey = Settings.GetValue("Keys", "Menu", Keys.F7);
-            _pin = Settings.GetValue("Server", "Pin", "");
-            if (string.IsNullOrEmpty(_pin) || _pin.Length < 4)
-            {
-                _pin = new Random().Next(1000, 9999).ToString();
-                Settings.SetValue("Server", "Pin", _pin);
-                Settings.Save();
-            }
 
             _bridge = new ChopBridge(_g);
             _statePath = Path.Combine(BaseDirectory, "IFruitRevival.state");
             _sim = ChopSim.Load(_statePath);
 
-            _server = new ChopServer(_sim, _pin, GameInfoJson);
+            _server = new ChopServer(_sim, GameInfoJson);
             try
             {
                 _server.Start(lan ? IPAddress.Any : IPAddress.Loopback, _port);
@@ -89,7 +81,7 @@ namespace IFruitRevival
                 {
                     _validated = true; _warned = false; _appliedRevision = -1;
                     _status = "connected";
-                    Notification.Show("~g~iFruit Revival~s~ connected.~n~Open on your phone: ~b~" + _url + "~s~~n~PIN: ~y~" + _pin);
+                    Notification.Show("~g~iFruit Revival~s~ connected.~n~Open on your phone: ~b~" + _url + "~s~");
                 }
                 else
                 {
@@ -147,7 +139,7 @@ namespace IFruitRevival
             _menu = new NativeMenu("Chop", "iFruit app (recreated)");
             _pool.Add(_menu);
 
-            _info = new NativeItem("Phone app", _url + "  PIN " + _pin);
+            _info = new NativeItem("Phone app", _url);
             _menu.Add(_info);
 
             _happy = new NativeSliderItem("Happiness", "Above 66% he obeys and performs tricks.", 100, 50);

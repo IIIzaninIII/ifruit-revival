@@ -21,17 +21,13 @@ namespace IFruitRevival
             Console.Title = "iFruit Revival";
             string dir = AppDomain.CurrentDomain.BaseDirectory;
             // Files from before the rename (ChopApp.*) are taken over once, so nothing is lost.
-            foreach (var ext in new[] { ".state", ".pin", ".original" })
+            foreach (var ext in new[] { ".state", ".original" })
             {
                 string oldPath = Path.Combine(dir, "ChopApp" + ext), newPath = Path.Combine(dir, "IFruitRevival" + ext);
                 try { if (File.Exists(oldPath) && !File.Exists(newPath)) File.Move(oldPath, newPath); } catch { }
             }
             string statePath = Path.Combine(dir, "IFruitRevival.state");
-            string pinPath = Path.Combine(dir, "IFruitRevival.pin");
             int port = 8765;
-
-            string pin = File.Exists(pinPath) ? File.ReadAllText(pinPath).Trim() : "";
-            if (pin.Length < 4) { pin = new Random().Next(1000, 9999).ToString(); File.WriteAllText(pinPath, pin); }
 
             var sim = ChopSim.Load(statePath);
             string originalPath = Path.Combine(dir, "IFruitRevival.original");
@@ -52,7 +48,7 @@ namespace IFruitRevival
                        " restored and app paused. Save the game to keep them.";
             };
 
-            var server = new ChopServer(sim, pin, () =>
+            var server = new ChopServer(sim, () =>
                 "\"game\":{\"status\":\"" + status + "\",\"connected\":" + (mem.StructAddr != 0 ? "true" : "false") +
                 ",\"paused\":" + (paused ? "true" : "false") + ",\"hasOriginal\":" + (original != null ? "true" : "false") + "}");
             server.Command = cmd =>
@@ -63,7 +59,7 @@ namespace IFruitRevival
                 return null;
             };
             server.Log = Log;
-            server.Ros = new RosEmulator(sim, pin, dir, Log) { UseRockstarFiles = !offline };
+            server.Ros = new RosEmulator(sim, dir, Log) { UseRockstarFiles = !offline };
             if (offline) Log("Offline mode: none of Rockstar's files are used.");
             try { server.Start(IPAddress.Any, port); }
             catch (Exception e) { Log("Could not open port " + port + ": " + e.Message); }
@@ -71,8 +67,7 @@ namespace IFruitRevival
             Console.WriteLine();
             Console.WriteLine("  iFruit Revival — no ScriptHookV");
             Console.WriteLine("  Phone app: http://" + LanIp() + ":" + port + "   (on this PC: http://127.0.0.1:" + port + ")");
-            Console.WriteLine("  PIN: " + pin);
-            Console.WriteLine("  Original iFruit (patched APK): server.txt = http://" + LanIp() + ":" + port + "  — log in with the PIN as password");
+            Console.WriteLine("  Original iFruit (patched APK): server.txt = http://" + LanIp() + ":" + port + "  — log in with any e-mail and any password");
             Console.WriteLine("  Commands: max | h <0-100> | t <0-4> | c <n> | status | scan");
             Console.WriteLine("            reset (restore the game's original values and pause) | reset default | resume | exit");
             Console.WriteLine();

@@ -4,7 +4,7 @@
 //   POST /api/set?happiness=&hunger=&cleanliness=&trainingLevel=&collar=&credits=
 //                                       -> manual edit (any subset of the keys)
 //   POST /api/cmd/{name}                -> host commands (reset, resetdefault, resume)
-// Every API call requires the PIN (X-Chop-Pin header or ?pin=), shown by the host.
+// No PIN or login: anyone on the same network who can reach the port can use the API.
 //   *    /<host>.rockstargames.com/...  -> RosEmulator (original iFruit app, patched APK)
 using System.Collections.Generic;
 using System;
@@ -20,7 +20,6 @@ namespace IFruitRevival
     public sealed class ChopServer : IDisposable
     {
         private readonly ChopSim _sim;
-        private readonly string _pin;
         private readonly Func<string> _gameInfo;
         private TcpListener _listener;
         private Thread _thread;
@@ -33,9 +32,9 @@ namespace IFruitRevival
         public RosEmulator Ros;
         private const int MaxBody = 4 * 1024 * 1024;
 
-        public ChopServer(ChopSim sim, string pin, Func<string> gameInfoJson)
+        public ChopServer(ChopSim sim, Func<string> gameInfoJson)
         {
-            _sim = sim; _pin = pin; _gameInfo = gameInfoJson;
+            _sim = sim; _gameInfo = gameInfoJson;
             _page = LoadPage();
         }
 
@@ -78,8 +77,7 @@ namespace IFruitRevival
                         int i = headLines[h].IndexOf(':');
                         if (i > 0) headers[headLines[h].Substring(0, i).Trim()] = headLines[h].Substring(i + 1).Trim();
                     }
-                    string pinHeader, lenText, expect;
-                    headers.TryGetValue("X-Chop-Pin", out pinHeader);
+                    string lenText, expect;
                     int contentLength = 0;
                     if (headers.TryGetValue("Content-Length", out lenText)) int.TryParse(lenText, out contentLength);
                     if (contentLength < 0 || contentLength > MaxBody) { Send(stream, 400, "text/plain", "body too large"); return; }
@@ -113,13 +111,10 @@ namespace IFruitRevival
                         }
                     }
 
-                    string pin = pinHeader ?? QueryValue(query, "pin");
-
                     if (method == "GET" && (path == "/" || path == "/index.html"))
                     { Send(stream, 200, "text/html; charset=utf-8", _page); return; }
 
                     if (!path.StartsWith("/api/")) { Send(stream, 404, "text/plain", "not found"); return; }
-                    if (pin != _pin) { Send(stream, 401, "application/json", "{\"ok\":false,\"message\":\"PIN incorreto\"}"); return; }
 
                     if (method == "GET" && path == "/api/state")
                     {

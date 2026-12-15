@@ -12,10 +12,10 @@ sim.Do("chopkilled"); Check(sim.Snapshot().Happiness==0, "killed -> happiness 0"
 var path=System.IO.Path.GetTempFileName(); sim.Save(path); var sim2=ChopSim.Load(path,null,()=>t);
 Check(sim2.Snapshot().Collar==4 && sim2.Snapshot().TrainingLevel==1 && System.Linq.Enumerable.Contains(sim2.OwnedCollars,5), "save/load roundtrip");
 // servidor
-var srv=new ChopServer(sim2,"4321",()=>"\"game\":{\"status\":\"teste\",\"connected\":true}"); srv.Start(IPAddress.Loopback,18765);
+var srv=new ChopServer(sim2,()=>"\"game\":{\"status\":\"teste\",\"connected\":true}"); srv.Start(IPAddress.Loopback,18765);
 // ROS emulator (original iFruit app)
 var rosDir=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"chop-ros-test-"+Guid.NewGuid().ToString("N"));
-var ros=new RosEmulator(sim2,"4321",rosDir,null,()=>t); ros.PresenceHoldMs=0; srv.Ros=ros;
+var ros=new RosEmulator(sim2,rosDir,null,()=>t); ros.PresenceHoldMs=0; srv.Ros=ros;
 // Stand-in for Rockstar's CDN (no internet in tests): only the Portuguese privacy policy exists there.
 int cdnCalls=0;
 ros.CdnFetch=rel=>{ cdnCalls++;
@@ -26,12 +26,14 @@ string Http(string method,string url,string body=null,string ct=null){
   if(body!=null){ var b=System.Text.Encoding.UTF8.GetBytes(body); req.ContentType=ct??"application/x-www-form-urlencoded"; using(var st=req.GetRequestStream()) st.Write(b,0,b.Length); }
   try{ using(var resp=(HttpWebResponse)req.GetResponse()) using(var rd=new System.IO.StreamReader(resp.GetResponseStream())) return (int)resp.StatusCode+" "+rd.ReadToEnd(); }
   catch(WebException e) when (e.Response is HttpWebResponse er){ using(er) using(var rd=new System.IO.StreamReader(er.GetResponseStream())) return (int)er.StatusCode+" "+rd.ReadToEnd(); } }
+byte[] HttpBytes(string method,string url){
+  var req=(HttpWebRequest)WebRequest.Create(url); req.Method=method;
+  try{ using(var resp=(HttpWebResponse)req.GetResponse()) using(var ms=new System.IO.MemoryStream()){ resp.GetResponseStream().CopyTo(ms); return ms.ToArray(); } }
+  catch(WebException){ return null; } }
 string B="http://127.0.0.1:18765/prod.ros.rockstargames.com/gta5ifruit/11/gameservices/";
-var bad=Http("POST",B+"auth.asmx/CreateTicketSc3","email=a%40b.c&password=nope&platformName=android");
-Check(bad.StartsWith("200 ") && bad.Contains("AuthenticationFailed"), "ros: wrong password rejected");
-var ok=Http("POST",B+"auth.asmx/CreateTicketSc3","email=a%40b.c&password=4321&platformName=android");
+var ok=Http("POST",B+"auth.asmx/CreateTicketSc3","email=a%40b.c&password=anything&platformName=android");
 var tk=System.Text.RegularExpressions.Regex.Match(ok,"<Ticket>([^<]+)</Ticket>").Groups[1].Value;
-Check(ok.Contains("<Status>1</Status>") && tk.Length>10, "ros: PIN login returns ticket");
+Check(ok.Contains("<Status>1</Status>") && tk.Length>10, "ros: any password returns a ticket");
 // Real APK sends an obfuscated body (no plaintext password=); must still get a ticket.
 var opaque=Http("POST",B+"auth.asmx/CreateTicketSc3", "\x00\x01\x02obfuscated-ros-body");
 Check(opaque.Contains("<Status>1</Status>") && opaque.Contains("<Ticket>"), "ros: opaque body still gets ticket");
@@ -59,9 +61,9 @@ string S="http://127.0.0.1:18765/prod.ros.rockstargames.com/cloud/11/cloudservic
 var sv=Http("GET",S); Check(sv.StartsWith("200 ") && sv.Contains("\"credits\":\"203\"") && sv.Contains("\"hunger\":\"-6\""), "ros: dog upload becomes the app's restore save (unpatched): "+sv);
 Check(sv.Contains("\"ownerID\":\"IFruitRevival\"") && !sv.Contains("ChopRevival"), "ros: save from before the rename served with the new owner");
 Check(Http("GET",C+"?ticket="+Uri.EscapeDataString(tk)).Contains("\"chopSafeHouse\":\"0\""), "ros: game file carries chopSafeHouse");
-var stj=Http("GET","http://127.0.0.1:18765/api/state?pin=4321");
+var stj=Http("GET","http://127.0.0.1:18765/api/state");
 Check(stj.Contains("\"app\":{\"receivedAt\":"+t) && stj.Contains("\"credits\":\"203\"") && stj.Contains("\"hunger\":\"-6\""), "api: state carries the app's last save");
-var ros2=new RosEmulator(sim2,"4321",rosDir,null,()=>t); Check(ros2.AppSaveJson()!=null && ros2.AppSaveJson().Contains("\"credits\":\"203\""), "ros: app save reloaded after restart");
+var ros2=new RosEmulator(sim2,rosDir,null,()=>t); Check(ros2.AppSaveJson()!=null && ros2.AppSaveJson().Contains("\"credits\":\"203\""), "ros: app save reloaded after restart");
 Check(Http("POST",B+"Presence.asmx/WaitMessage","x=1").StartsWith("200"), "ros: presence answers");
 Check(Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/titles/whatever.xml").StartsWith("404"), "ros: unknown route 404");
 int cfgCalls=cdnCalls; var cfg=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/v3_appconfig_and.xml");
@@ -70,7 +72,8 @@ var plainCfg=RosEmulator.AppConfigXml(); var encCfg=RosEmulator.EncryptCloudFile
 Check(System.Text.Encoding.UTF8.GetString(RosEmulator.DecryptCloudFile(encCfg))==plainCfg && System.Text.Encoding.UTF8.GetString(encCfg,0,16)!=plainCfg.Substring(0,16), "ros: cloud file encryption round-trips");
 Check(plainCfg.Contains("<kill_switch>0</kill_switch>") && plainCfg.Contains("ChopTheDogKey"), "ros: own appconfig has Chop and no kill switch");
 Check(BitConverter.ToString(RosEmulator.CloudKey).Replace("-","").ToLowerInvariant()=="c67552a0e564ef356baea6d304729c2993c4ec4328997fc6679e65399100e234", "ros: cloud key matches apk/patch_libifruit.py");
-Check(Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/localisation/v3_pt.json").StartsWith("404"), "ros: localisation left to the app");
+{ var loc = HttpBytes("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/localisation/v3_pt.json");
+  Check(loc != null && System.Text.Encoding.UTF8.GetString(RosEmulator.DecryptCloudFile(loc)) == "{}", "ros: own empty localisation, encrypted with our key"); }
 var ctry=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/global/sc/countries/en.xml");
 Check(ctry.StartsWith("200 ") && ctry.Contains("Code=\"BR\" Name=\"Brazil\"") && ctry.Contains("GetCountriesResponse"), "ros: own country list when the CDN has none");
 var head=Http("HEAD","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/v3_dlc_packages.json");
@@ -92,11 +95,10 @@ Check(cdnCalls==before, "ros: CDN miss remembered");
 ros.UseRockstarFiles=false; var offPp=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/ios/legal/pp/pp_pt.xml"); ros.UseRockstarFiles=true;
 Check(offPp.StartsWith("200 ") && !offPp.Contains("ORIGINAL") && offPp.Contains("iFruit Revival"), "ros: offline mode ignores cached Rockstar files");
 Check(System.IO.File.ReadAllText(System.IO.Path.Combine(rosDir,"ros-log.txt")).Contains("password=***"), "ros: password redacted in log");
-Check(Http("GET","http://127.0.0.1:18765/api/state").StartsWith("401"), "api still needs PIN");
-Check(Http("POST","http://127.0.0.1:18765/api/set?happiness=12").StartsWith("401"), "api: manual edit needs PIN");
-var ed=Http("POST","http://127.0.0.1:18765/api/set?pin=4321&happiness=12&credits=-5&trainingLevel=7&collar=3");
+Check(Http("GET","http://127.0.0.1:18765/api/state").StartsWith("200"), "api: no PIN needed");
+var ed=Http("POST","http://127.0.0.1:18765/api/set?happiness=12&credits=-5&trainingLevel=7&collar=3");
 var es=sim2.Snapshot(); Check(ed.Contains("\"ok\":true") && Math.Abs(es.Happiness-12)<0.01 && es.Credits==0 && es.TrainingLevel==4 && es.Collar==3, "api: manual edit applied and clamped: "+ed);
-Check(Http("POST","http://127.0.0.1:18765/api/set?pin=4321").Contains("\"ok\":false"), "api: empty edit rejected");
-Check(Http("POST","http://127.0.0.1:18765/api/action/feed?pin=4321").StartsWith("404"), "api: minigame actions removed");
+Check(Http("POST","http://127.0.0.1:18765/api/set").Contains("\"ok\":false"), "api: empty edit rejected");
+Check(Http("POST","http://127.0.0.1:18765/api/action/feed").StartsWith("404"), "api: minigame actions removed");
 Console.WriteLine(fails==0?"CORE OK":"CORE FAILS "+fails);
 srv.Dispose(); return fails;

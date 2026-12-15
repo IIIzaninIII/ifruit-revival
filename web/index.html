@@ -42,7 +42,6 @@
   #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%) translateY(120px);background:#2c3440;padding:11px 16px;border-radius:12px;max-width:90%;transition:transform .25s;z-index:5}
   #toast.show{transform:translateX(-50%) translateY(0)}
   #toast.bad{background:#4a2321}
-  .login{max-width:320px;margin:15vh auto;text-align:center}
   input{font:inherit;width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0c0f13;color:var(--txt);text-align:center;font-size:24px;letter-spacing:.3em;margin:12px 0}
   .toggle{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);cursor:pointer;user-select:none}
   .toggle input{display:none}
@@ -71,15 +70,7 @@
 </style>
 </head>
 <body>
-<div id="login" class="login" hidden>
-  <div style="font-size:60px">🐕</div>
-  <h1>Chop</h1>
-  <p class="muted">Enter the PIN shown by iFruit Revival on your PC.</p>
-  <input id="pin" inputmode="numeric" maxlength="6" autocomplete="off">
-  <button class="primary" style="width:100%" onclick="login()">Sign in</button>
-</div>
-
-<div id="app" hidden>
+<div id="app">
   <header><h1>🍏 Chop the Dog</h1><span id="game" class="pill">game offline</span></header>
   <main>
     <section class="card dog">
@@ -153,8 +144,7 @@
 <div id="toast"></div>
 
 <script>
-let PIN = null, S = null;
-const store = { get(k){ try{return localStorage.getItem(k)}catch(e){return null} }, set(k,v){ try{localStorage.setItem(k,v)}catch(e){} } };
+let S = null;
 let COLLAR = 0;
 const collarColor = (s,i) => (s.collarColors||[])[i] || '#5b6b80';
 const collarName = (s,i) => (s.collarNames||[])[i] || ('Texture ' + i);
@@ -163,16 +153,8 @@ const $ = id => document.getElementById(id);
 function toast(msg, bad){ const t=$('toast'); t.textContent=msg; t.className=bad?'bad show':'show'; clearTimeout(t._h); t._h=setTimeout(()=>t.className=bad?'bad':'',2600); }
 
 async function api(path, method='GET'){
-  const r = await fetch(path, { method, headers:{'X-Chop-Pin':PIN} });
-  if (r.status===401){ store.set('chopPin',''); showLogin('Wrong PIN.'); throw new Error('pin'); }
+  const r = await fetch(path, { method });
   return r.json();
-}
-
-function showLogin(msg){ $('app').hidden=true; $('login').hidden=false; if(msg) toast(msg,true); }
-async function login(){
-  PIN = $('pin').value.trim();
-  try { render(await api('/api/state')); store.set('chopPin',PIN); $('login').hidden=true; $('app').hidden=false; }
-  catch(e){ if(e.message!=='pin') toast('Could not reach the game.',true); }
 }
 
 let EDIT = false;
@@ -204,13 +186,13 @@ async function saveEdit(){
   const q = new URLSearchParams({ happiness:$('nHappiness').value, hunger:$('nHunger').value, cleanliness:$('nCleanliness').value,
                                   trainingLevel:$('eTraining').value, collar:COLLAR, credits:$('eCredits').value });
   try { const r = await api('/api/set?'+q, 'POST'); render(r); fillEditor(r); toast(r.message, !r.ok); }
-  catch(e){ if(e.message!=='pin') toast('No connection to the game.',true); }
+  catch(e){ toast('No connection to the game.',true); }
 }
 
 async function cmd(name, ask){
   if (ask && !confirm(ask)) return;
   try { const r = await api('/api/cmd/'+name, 'POST'); render(r); toast(r.message, !r.ok); }
-  catch(e){ if(e.message!=='pin') toast('No connection to the game.',true); }
+  catch(e){ toast('No connection to the game.',true); }
 }
 
 function bar(id, v){
@@ -277,11 +259,10 @@ function renderApp(s){
   $('appKv').innerHTML = rows.filter(r => r[1] != null && r[1] !== '').map(r => `<dt>${r[0]}</dt><dd>${r[2] ? r[1] : esc(r[1])}</dd>`).join('');
 }
 
-async function poll(){ if(!PIN || $('app').hidden) return; try{ render(await api('/api/state')); }catch(e){} }
+async function poll(){ try{ render(await api('/api/state')); }catch(e){} }
 
 // ---------------- startup ----------------
-PIN = store.get('chopPin') || new URLSearchParams(location.search).get('pin');
-if (PIN) { $('pin').value=PIN; login(); } else showLogin();
+api('/api/state').then(render, () => toast('Could not reach the game.', true));
 setInterval(poll, 3000);
 </script>
 </body>

@@ -5,8 +5,8 @@
 // ChopServer hands those requests here. The protocol is inferred from strings in libifruit.so
 // (see docs/apk-analysis.md), so every request and response is written to ros-log.txt to refine it.
 //
-// Login: any e-mail. Plaintext password must match the host PIN (tests/curl); the real APK
-// obfuscates the body so the password field is absent — those requests are accepted.
+// Login: any e-mail and any password (the real APK obfuscates the body, so the server cannot
+// check them anyway).
 // Cloud writes need a ticket we issued.
 using System;
 using System.Collections.Generic;
@@ -49,7 +49,6 @@ namespace IFruitRevival
     public sealed class RosEmulator
     {
         private readonly ChopSim _sim;
-        private readonly string _pin;
         private readonly string _dir;
         private readonly Action<string> _log;
         private readonly object _lock = new object();
@@ -72,9 +71,9 @@ namespace IFruitRevival
             0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
         };
 
-        public RosEmulator(ChopSim sim, string pin, string dataDir, Action<string> log = null, Func<long> now = null)
+        public RosEmulator(ChopSim sim, string dataDir, Action<string> log = null, Func<long> now = null)
         {
-            _sim = sim; _pin = pin; _dir = dataDir; _log = log ?? (_ => { });
+            _sim = sim; _dir = dataDir; _log = log ?? (_ => { });
             _now = now ?? (() => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             Directory.CreateDirectory(Path.Combine(_dir, "cloud"));
             _ticketsPath = Path.Combine(_dir, "ros-tickets.txt");
@@ -162,15 +161,12 @@ namespace IFruitRevival
             // ---- auth.asmx ----
             if (pl.EndsWith("/auth.asmx/createticketsc3") || pl.EndsWith("/auth.asmx/createticketsc"))
             {
-                // The real app AES/XOR-obfuscates the POST body, so ParseForm usually finds no
-                // "password=". Accept those requests; only reject a *parsed* wrong PIN (tests / curl).
-                string pass = Get(form, "password");
-                if (pass != null && pass != _pin) return RosResponse.Error("AuthenticationFailed", "Password");
+                // Any e-mail and password: there is a single local account.
                 string email = Get(form, "email") ?? Get(form, "login") ?? "chop@local";
                 return RosResponse.Ok(TicketXml(IssueTicket(), email));
             }
             if (pl.EndsWith("/auth.asmx/createaccountsc") || pl.EndsWith("/auth.asmx/requestresetpassword"))
-                return RosResponse.Error("NotAllowed", "UseThePinAsPassword");
+                return RosResponse.Error("NotAllowed", "AnyPasswordWorks");
 
             // ---- socialclub.asmx ----
             if (pl.EndsWith("/socialclub.asmx/getscauthtoken"))
@@ -232,12 +228,13 @@ namespace IFruitRevival
             string disk = Path.Combine(_dir, "ros-static", rel.Replace('/', Path.DirectorySeparatorChar));
             byte[] data;
             // The patched app decrypts title files with our key (apk/patch_libifruit.py), so Rockstar's
-            // encrypted ones are useless to it: the config is always ours, and the localisation
-            // override is left out (the app has its own built-in texts).
+            // encrypted ones are useless to it: the config is always ours, and so is the localisation
+            // override, an empty one (the app keeps its built-in texts, but a fresh install refuses to
+            // log in when the file is missing: "Failed to get cloud data").
             if (IsAppConfig(rel))
                 data = EncryptCloudFile(Encoding.UTF8.GetBytes(AppConfigXml()));
             else if (IsLocalisation(rel))
-                data = null;
+                data = EncryptCloudFile(Encoding.UTF8.GetBytes("{}"));
             else if (!UseRockstarFiles)
                 data = IsLegal(rel) ? LegalFallback(rel) : LoadEmbeddedStatic(rel) ?? OwnFallback(rel);
             else if (IsLegal(rel))
