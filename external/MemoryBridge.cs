@@ -91,13 +91,24 @@ namespace IFruitRevival
         static bool SigOk(Func<int, long> q) => q(0) == 3 && q(130) == 3 && q(273) == 3 && q(277) == 3;
 
         static bool ValuesOk(float h, int tr, int col, int valid, int used) =>
-            !float.IsNaN(h) && h >= 0f && h <= 100f && tr >= 0 && tr <= Tricks.Max &&
+            StatOk(h) && tr >= 0 && tr <= Tricks.Max &&
             col >= 0 && col < 64 && (valid == 0 || valid == 1) && (used == 0 || used == 1);
+
+        // 0..100 and either exactly 0 or a normal float: heap data often reads as denormals (pointer halves).
+        static bool StatOk(float v) => !float.IsNaN(v) && v >= 0f && v <= 100f && (v == 0f || v >= 1.17549435e-38f);
+
+        // Only the low 4 bytes of a slot hold an int or float; on Enhanced the high 4 bytes can hold leftovers,
+        // so they are not checked. Cleanliness and hunger must be plain floats too; the game does not clamp
+        // them (a real save had hunger -6), so only a loose range is required.
+        static bool LooseStatOk(float v) => !float.IsNaN(v) && v >= -1000f && v <= 1000f && (v == 0f || Math.Abs(v) >= 1.17549435e-38f);
+        static bool ChopSlotsOk(Func<int, long> q) =>
+            LooseStatOk(BitConverter.ToSingle(BitConverter.GetBytes(q(255)), 0)) &&
+            LooseStatOk(BitConverter.ToSingle(BitConverter.GetBytes(q(256)), 0));
 
         public bool StillValid()
         {
             if (!Attached || StructAddr == 0) return false;
-            return SigOk(i => ReadI64(Slot(i))) &&
+            return SigOk(i => ReadI64(Slot(i))) && ChopSlotsOk(i => ReadI64(Slot(i))) &&
                    ValuesOk(ReadF(Slot(254)), ReadI32(Slot(257)), ReadI32(Slot(258)), ReadI32(Slot(259)), ReadI32(Slot(263)));
         }
 
@@ -105,6 +116,7 @@ namespace IFruitRevival
         public int Scan(Action<string> log)
         {
             StructAddr = 0;
+            _sigOnly.Clear();
             var hits = new List<(long addr, long regionSize)>();
             long addr = 0x10000, max = 0x7FFFFFFEFFFF;
             var sw = Stopwatch.StartNew();
@@ -123,16 +135,82 @@ namespace IFruitRevival
             }
             log?.Invoke($"Scan: {scanned / (1024 * 1024)} MB in {sw.ElapsedMilliseconds} ms, {hits.Count} candidate(s).");
 
-            // The game's global blocks are large allocations (>= 2 MB); temporary copies on script stacks are not.
-            var good = hits.FindAll(x => x.regionSize >= 0x200000);
-            if (good.Count == 0) good = hits;
-            if (good.Count >= 1)
+            // A real struct is 292 slots long: two hits closer than that are a repeating pattern in some
+            // other data (seen on Enhanced: runs of hits 0x20 or 0xA0 bytes apart), never the app data.
+            hits.Sort((x, y) => x.addr.CompareTo(y.addr));
+            var alone = new List<(long addr, long regionSize)>();
+            for (int i = 0; i < hits.Count; i++)
             {
-                StructAddr = good[0].addr;
-                if (good.Count > 1) log?.Invoke("Warning: more than one candidate; using the first at 0x" + StructAddr.ToString("X"));
+                bool nearPrev = i > 0 && hits[i].addr - hits[i - 1].addr < 292 * 8;
+                bool nearNext = i + 1 < hits.Count && hits[i + 1].addr - hits[i].addr < 292 * 8;
+                if (!nearPrev && !nearNext) alone.Add(hits[i]);
+            }
+            // The game keeps identical copies of the save globals inside its big heap (seen on Enhanced: two
+            // copies in a 640 MB allocation, which the game never updates). The live script globals sit in a
+            // dedicated allocation, one block of 0x40000 slots per allocation, so the struct's offset in its
+            // allocation is (global index & 0x3FFFF) * 8 and the allocation is at most a few MB.
+            // On Enhanced 1.0.1158.16 that offset was 0x107E68 = slot 135117 = 114990 + 20127.
+            var good = alone.FindAll(x => { AllocOf(x.addr, out long ab, out long asz); return x.addr - ab < 0x200000 && asz <= 0x400000; });
+            if (good.Count == 0) good = alone;
+            if (good.Count == 1) StructAddr = good[0].addr;
+            else if (good.Count > 1)
+            {
+                // Never guess: writing to the wrong place corrupts the game's memory.
+                var list = new List<string>();
+                foreach (var g in good) list.Add("0x" + g.addr.ToString("X") + " (region " + RegionInfo(g.addr) + ")");
+                log?.Invoke("More than one candidate (" + string.Join(", ", list) + "); not writing anything. Load your save and try 'scan' again.");
+                return 0;
+            }
+            if (good.Count == 0)
+            {
+                // Diagnostics: signature matches in large blocks that the value checks turned down.
+                _sigOnly.Sort();
+                int shown = 0;
+                for (int i = 0; i < _sigOnly.Count && shown < 6; i++)
+                {
+                    long a = _sigOnly[i];
+                    if ((i > 0 && a - _sigOnly[i - 1] < 292 * 8) || (i + 1 < _sigOnly.Count && _sigOnly[i + 1] - a < 292 * 8)) continue;
+                    var sb = new System.Text.StringBuilder("Turned down 0x" + a.ToString("X") + ":");
+                    for (int k = 254; k <= 263; k++) sb.Append(' ').Append(k).Append('=').Append(ReadI64(a + k * 8L).ToString("X"));
+                    log?.Invoke(sb.ToString());
+                    shown++;
+                }
             }
             return good.Count;
         }
+
+        void AllocOf(long a, out long allocBase, out long allocSize)
+        {
+            allocBase = 0; allocSize = long.MaxValue;
+            if (VirtualQueryEx(_h, (IntPtr)a, out var m, (IntPtr)Marshal.SizeOf<MEMORY_BASIC_INFORMATION>()) == IntPtr.Zero) return;
+            allocBase = m.AllocationBase.ToInt64();
+            long p = allocBase, total = 0;
+            while (VirtualQueryEx(_h, (IntPtr)p, out var r, (IntPtr)Marshal.SizeOf<MEMORY_BASIC_INFORMATION>()) != IntPtr.Zero &&
+                   r.AllocationBase.ToInt64() == allocBase && r.RegionSize.ToInt64() > 0)
+            {
+                total += r.RegionSize.ToInt64(); p += r.RegionSize.ToInt64();
+                if (total > 0x40000000L) break; // big heap: stop counting
+            }
+            allocSize = total;
+        }
+
+        /// <summary>Where the found struct sits: allocation base, size and slot index inside it (diagnostics).</summary>
+        public string Where()
+        {
+            if (StructAddr == 0) return "-";
+            AllocOf(StructAddr, out long ab, out long asz);
+            return "allocation 0x" + ab.ToString("X") + " (0x" + asz.ToString("X") + " bytes), slot " + (StructAddr - ab) / 8;
+        }
+
+        string RegionInfo(long a)
+        {
+            if (VirtualQueryEx(_h, (IntPtr)a, out var m, (IntPtr)Marshal.SizeOf<MEMORY_BASIC_INFORMATION>()) == IntPtr.Zero) return "?";
+            long b = m.BaseAddress.ToInt64(), ab = m.AllocationBase.ToInt64();
+            return "base 0x" + b.ToString("X") + " size 0x" + m.RegionSize.ToInt64().ToString("X") +
+                   " alloc 0x" + ab.ToString("X") + " +0x" + (a - ab).ToString("X");
+        }
+
+        readonly List<long> _sigOnly = new List<long>();
 
         void ScanRegion(long baseA, long size, List<(long, long)> hits)
         {
@@ -150,10 +228,12 @@ namespace IFruitRevival
                     if (BitConverter.ToInt64(buf, i) != 3) continue;
                     int b = i;
                     if (!SigOk(k => BitConverter.ToInt64(buf, b + k * 8))) continue;
+                    if (size >= 0x200000 && _sigOnly.Count < 64) _sigOnly.Add(baseA + off + i);
                     float h = BitConverter.ToSingle(buf, b + 254 * 8);
                     int tr = BitConverter.ToInt32(buf, b + 257 * 8), col = BitConverter.ToInt32(buf, b + 258 * 8);
                     int v = BitConverter.ToInt32(buf, b + 259 * 8), u = BitConverter.ToInt32(buf, b + 263 * 8);
                     if (!ValuesOk(h, tr, col, v, u)) continue;
+                    if (!ChopSlotsOk(k => BitConverter.ToInt64(buf, b + k * 8))) continue;
                     hits.Add((baseA + off + i, size));
                 }
             }
@@ -198,6 +278,91 @@ namespace IFruitRevival
                    WriteI32(Slot(257), r.Training) & WriteI32(Slot(258), r.Collar) &
                    WriteI32(Slot(259), r.Valid) & WriteI32(Slot(263), r.UsedApp);
         }
+
+        // ---------------- car orders (LS Customs app), read-only for now ----------------
+        // social_controller.c copies each story character's app order into the same struct:
+        // slot +130 is an array of 3 (count slot, then 41 slots per character: Michael, Franklin, Trevor),
+        // +273 and +277 are arrays of 3 flags. Known fields of an order (index inside the 41):
+        static readonly string[] OrderFields = {
+            "model", "colour1", "colour2", "colour1Group", "colour2Group", "windowTint", "smokeR", "smokeG", "smokeB",
+            "engine", "brakes", "wheel", "wheelType?", "exhaust", "suspension", "armour", "horn", "xenon",
+            "bulletProofTyres", "turbo", "tyreSmoke", "21", "22", "23", "24", "25", "uid", "cost",
+            "plateText", "plateText+1", "plateText+2", "plateText+3", "plateBack",
+            "33 pending?", "34", "35", "36", "37 checkPlate?", "38 plateRejected?", "39", "40"
+        };
+
+        string ReadText(long a, int max)
+        {
+            var b = new byte[max];
+            if (!ReadProcessMemory(_h, (IntPtr)a, b, (IntPtr)max, out _)) return "?";
+            int n = Array.IndexOf(b, (byte)0); if (n < 0) n = max;
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < n; i++) sb.Append(b[i] >= 0x20 && b[i] < 0x7f ? (char)b[i] : '.');
+            return sb.ToString();
+        }
+
+        /// <summary>Human-readable dump of the three story car orders and their flags (reads only).</summary>
+        public string DumpCarOrders()
+        {
+            if (!StillValid()) return "not connected to the game's app data";
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("struct 0x" + StructAddr.ToString("X") + "  flags +273: " + Flags(273) + "  +277: " + Flags(277) +
+                          "  +281: " + ReadI64(Slot(281)) + " [" + ReadI64(Slot(282)) + "," + ReadI64(Slot(283)) + "," + ReadI64(Slot(284)) + "]");
+            string[] who = { "Michael", "Franklin", "Trevor" };
+            for (int c = 0; c < 3; c++)
+            {
+                int b = 131 + c * 41;
+                sb.Append(who[c]).Append(" order (slot +").Append(b).Append("): plate=\"")
+                  .Append(ReadText(Slot(b + 28), 32)).Append("\" model=0x").Append(((uint)ReadI32(Slot(b))).ToString("X8")).AppendLine();
+                for (int f = 0; f < 41; f++)
+                {
+                    long raw = ReadI64(Slot(b + f));
+                    sb.Append("  f_").Append(f).Append(' ').Append(OrderFields[f]).Append(" = ").Append((int)raw);
+                    if ((raw >> 32) != 0) sb.Append(" (raw 0x").Append(raw.ToString("X16")).Append(')');
+                    sb.AppendLine();
+                }
+            }
+            return sb.ToString();
+        }
+
+        bool WriteSlot(long a, int v) => WriteProcessMemory(_h, (IntPtr)a, BitConverter.GetBytes((long)(uint)v), (IntPtr)8, out _);
+
+        // App order key (number from social_controller's func_24, or a plain name) -> order field.
+        static readonly (string key, int field)[] OrderMap = {
+            ("1", 0), ("7", 1), ("8", 2), ("67", 3), ("68", 4), ("10", 5), ("26", 6), ("27", 7), ("28", 8),
+            ("12", 9), ("13", 10), ("15", 11), ("14", 13), ("32", 14), ("30", 15), ("29", 16), ("33", 17),
+            ("11", 18), ("31", 19), ("25", 20), ("0", 26), ("cost", 27)
+        };
+
+        /// <summary>
+        /// EXPERIMENT: puts an app order into the game in the state social_controller leaves it in after
+        /// accepting it (f_33 = 0, f_36 = 1, f_35 = 0). In story mode social_controller never gets that far
+        /// (it waits for APP_HAS_SYNCED_DATA("car"), which needs Rockstar's cloud), but carmod_shop.c reads
+        /// this state by itself: driving a car of the same model into LS Customs offers the app order
+        /// (CMOD_MAIN_0) and applying it sets the plate (f_28, f_32) and the mods (func_3004).
+        /// Returns false if not connected or an order is already waiting.
+        /// </summary>
+        public bool WriteCarOrder(int character, IDictionary<string, string> order, string plateText, int plateBack, Action<string> log)
+        {
+            if (!StillValid() || character < 0 || character > 2) return false;
+            int b = 131 + character * 41;
+            if (ReadI32(Slot(b + 33)) != 0 || ReadI32(Slot(b + 36)) != 0) { log?.Invoke("An order is already waiting for this character."); return false; }
+            bool ok = true;
+            foreach (var (key, field) in OrderMap)
+                if (order.TryGetValue(key, out var s) && int.TryParse(s, out int v)) ok &= WriteSlot(Slot(b + field), v);
+            var text = new byte[32];
+            var t = System.Text.Encoding.ASCII.GetBytes((plateText ?? "").ToUpperInvariant());
+            Array.Copy(t, text, Math.Min(t.Length, 8));
+            ok &= WriteProcessMemory(_h, (IntPtr)Slot(b + 28), text, (IntPtr)32, out _);
+            ok &= WriteSlot(Slot(b + 32), plateBack >= 0 && plateBack <= 5 ? plateBack : 0);
+            foreach (int f in new[] { 33, 34, 35, 37, 38, 39, 40 }) ok &= WriteSlot(Slot(b + f), 0);
+            ok &= WriteSlot(Slot(b + 36), 1); // last: "accepted, waiting at LS Customs"
+            return ok;
+        }
+
+        public int CarOrderUid(int character) => ReadI32(Slot(131 + character * 41 + 26));
+
+        string Flags(int at) => ReadI64(Slot(at)) + " [" + ReadI64(Slot(at + 1)) + "," + ReadI64(Slot(at + 2)) + "," + ReadI64(Slot(at + 3)) + "]";
 
         public string Debug() =>
             $"0x{StructAddr:X}: happiness={ReadF(Slot(254)):0.#} tricks={ReadI32(Slot(257))} collar={ReadI32(Slot(258))} " +

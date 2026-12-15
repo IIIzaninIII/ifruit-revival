@@ -48,6 +48,18 @@ Addresses (each global = 8 bytes):
 **Stable signature** of the app struct (main.c, `struct<292>`): slots +0, +130, +273, +277 hold 3.
 `external/MemoryBridge.cs` scans the process's private RW memory for this signature, so it works on
 any build without an address table. It keeps the game's own values in `IFruitRevival.original` for `reset`.
+The game also keeps identical **copies** of the save globals in its big heap (a 640 MB allocation on
+Enhanced) that it never updates; writing there has no effect. The live struct sits in a small allocation
+of its own, at slot `(global index & 0x3FFFF)` (Enhanced 1.0.1158.16: slot 135117 = 114990 + 20127), and
+the scan picks that one. With several candidates left it writes nothing. `--read-only` never writes Chop.
+
+**Car orders (app → LS Customs), verified in game:** the app's order is `GTA5/car/appsc.json`
+(`sp0/1/2_order`). Order c lives in the app struct at slot 131 + c×41 (model, colours, mods, plate text
+at f_28, plate back f_32...). social_controller's own processing needs Rockstar's cloud and never runs,
+so `MemoryBridge.WriteCarOrder` writes the order already accepted (`f_36` = 1). carmod_shop then offers
+"Process order" when that character drives in with the same model **and the car needs no repair**,
+applies it and clears `f_36`. Experimental: `--write-car-order` writes the order found in the server's
+cloud folder; console command `cars` dumps the orders.
 
 ## Original APK (in progress; see docs/apk-analysis.md and apk/README.md)
 
