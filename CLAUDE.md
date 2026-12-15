@@ -62,9 +62,13 @@ applies it and clears `f_36`. `external/Program.cs` does this automatically: eac
 cloud file is written into the game (`shared/CarOrder.cs` parses it); applied order uids go to
 `car-orders-applied.txt` so they are never delivered twice. Verified in game. `cars` dumps the orders;
 `--log-car-orders` records every change in `car-orders.txt`. The game → app car file
-`GTA5/car/gamesc.json` is built by `shared/CarGameData.cs` (each character's default car with the values
-from social_controller's func_210, the game's appUID from slot 272, everything unlocked) and written to
-`cloud/` by the program; without it the app only shows Franklin. Verified: the app shows all three cars.
+`GTA5/car/gamesc.json` is built by `shared/CarGameData.cs` and written to `cloud/` by the program; without
+it the app only shows Franklin. Per character it sends the car the game keeps for the app (slots
+1 + c×43, 43 fields, updated by LS Customs; mapped like social_controller's upload), or the default car
+from func_210 when that block is empty. `appdata` carries the game's appUID (slot 272) and
+`orderCount_sp0..2` = orders LS Customs applied (f_285, slots 286..288): the app shows Franklin's order
+"on the house" only while his count is 0, matching the game's free first order. The app's price and
+summary are computed against this car, so they match what LS Customs charges. Verified in game and app.
 
 ## Original APK (in progress; see docs/apk-analysis.md and apk/README.md)
 

@@ -363,6 +363,31 @@ namespace IFruitRevival
 
         public int CarOrderUid(int character) => ReadI32(Slot(131 + character * 41 + 26));
 
+        /// <summary>Character c's car as the game keeps it for the app: 43 slots from slot 1 + c*43 (low 32 bits).</summary>
+        public int[] CarForApp(int character)
+        {
+            if (!StillValid() || character < 0 || character > 2) return null;
+            var v = new int[43];
+            for (int i = 0; i < 43; i++) v[i] = ReadI32(Slot(1 + character * 43 + i));
+            return v;
+        }
+
+        /// <summary>
+        /// App orders LS Customs applied per character: f_285[c] (slots 286..288), at least 1 once f_281[c]
+        /// (slots 282..284, "first order used") is set.
+        /// </summary>
+        public int[] CarOrderCounts()
+        {
+            if (!StillValid()) return null;
+            var n = new int[3];
+            for (int c = 0; c < 3; c++)
+            {
+                n[c] = Math.Max(0, ReadI32(Slot(286 + c)));
+                if (n[c] == 0 && ReadI32(Slot(282 + c)) != 0) n[c] = 1;
+            }
+            return n;
+        }
+
         /// <summary>The id the game gave the car app (app struct slot 272, written with "appUID").</summary>
         public int CarAppUid() => StillValid() ? ReadI32(Slot(272)) : 0;
 

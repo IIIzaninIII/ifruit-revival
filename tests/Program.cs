@@ -137,5 +137,14 @@ Check(Http("POST","http://127.0.0.1:18765/api/action/feed").StartsWith("404"), "
      && gd.Contains("\"singleplayer2\":{\"35\":\"1\",\"1\":\"-1435919434\"") && gd.Contains("\"52\":\"3.250000\"") && gd.Contains("\"appUID\":\"-5\"")
      && CarOrder.Parse(gd).Count==0, "car: game car file has the three characters: "+gd.Substring(0,80));
 }
+{
+  var mc=new int[43]; mc[0]=-1008861746; mc[1]=2; mc[2]=16; mc[7]=3; mc[9]=40; mc[10]=0; mc[27]=26; mc[24]=5; mc[33]=5; mc[34]=36213993;
+  mc[31]=BitConverter.ToInt32(BitConverter.GetBytes(1f),0); mc[32]=3;
+  var gd=CarGameData.Build(1,new[]{mc,null,new int[43]});
+  Check(gd.Contains("\"singleplayer0\":{\"35\":\"1\",\"1\":\"-1008861746\",\"53\":\"car\",\"7\":\"2\",\"8\":\"16\"") && gd.Contains("\"12\":\"3\"")
+     && gd.Contains("\"15\":\"15\"") && gd.Contains("\"16\":\"36213993\"") && gd.Contains("\"52\":\"1.000000\"")
+     && gd.Contains("\"singleplayer2\":{\"35\":\"1\",\"1\":\"-1435919434\""), "car: game car file uses the car the game keeps for the app");
+}
+Check(CarGameData.Build(1,null,new[]{2,7,0}).Contains("\"57\":\"2\",\"58\":\"7\",\"59\":\"0\"") && CarGameData.Build(1).Contains("\"58\":\"0\""), "car: order counts sent for the free first order");
 Console.WriteLine(fails==0?"CORE OK":"CORE FAILS "+fails);
 srv.Dispose(); return fails;

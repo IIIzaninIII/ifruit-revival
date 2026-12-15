@@ -41,14 +41,30 @@ namespace IFruitRevival
                       Horns = new[] { -1512308941 }, Price = 1f, Colour1 = 103, Colour2 = -1 },
         };
 
-        /// <summary>The file's text. <paramref name="appUid"/> is the game's (app struct slot 272); 0 if unknown.</summary>
-        public static string Build(int appUid)
+        /// <summary>
+        /// The file's text. <paramref name="appUid"/> is the game's (app struct slot 272); 0 if unknown.
+        /// <paramref name="liveCars"/>[c], when given, is character c's car as the game keeps it for the app
+        /// (the 43 slots of Global_114963.f_20127[c], low 32 bits each; LS Customs updates them). A character
+        /// whose block has no model gets the default car the game would have sent first.
+        /// <paramref name="orderCounts"/>[c] is how many app orders LS Customs applied for character c
+        /// (app struct f_285, raised by carmod_shop's func_3003); the app reads it as orderCount_spN and offers
+        /// Franklin's order "on the house" only while his count is 0, as the game charges nothing then.
+        /// </summary>
+        public static string Build(int appUid, int[][] liveCars = null, int[] orderCounts = null)
         {
             var sb = new StringBuilder("{");
-            foreach (var c in Cars)
+            for (int ci = 0; ci < Cars.Length; ci++)
             {
+                var c = Cars[ci];
                 sb.Append('"').Append(c.Block).Append("\":{");
                 var f = new Fields(sb);
+                int[] live = liveCars != null && ci < liveCars.Length ? liveCars[ci] : null;
+                if (live != null && live.Length >= 43 && live[0] != 0)
+                {
+                    LiveCar(f, live);
+                    sb.Append("},");
+                    continue;
+                }
                 f.Add(35, 1);                       // carUnlocked
                 f.Add(1, c.Model);                  // carModel
                 f.Add(38, 1);                       // tyreSmokeColourEnabled
@@ -67,6 +83,8 @@ namespace IFruitRevival
             var a = new Fields(sb);
             a.Add(65, "1.000000"); a.Add(66, "1.000000"); // spDiscount, mpDiscount: no discount in story mode
             a.Add("appUID", appUid);
+            for (int i = 0; i < 3; i++)                        // orderCount_sp0..2
+                a.Add(57 + i, orderCounts != null && i < orderCounts.Length ? orderCounts[i] : 0);
             sb.Append("},\"spUnlocks\":{");
             // unlockBitset1/2 and carColoursUnlocked0..5 come from story progress in the game's script;
             // here everything is unlocked.
@@ -74,6 +92,37 @@ namespace IFruitRevival
             foreach (int k in new[] { 55, 56, 46, 47, 48, 49, 50, 51 }) u.Add(k, -1);
             sb.Append("}}");
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// The character's current car, field by field as social_controller.c uploads it (the block after
+        /// "carUnlocked" in the function that fills singleplayerN from Global_114963.f_20127[c]).
+        /// </summary>
+        static void LiveCar(Fields f, int[] v)
+        {
+            f.Add(35, 1);                                   // carUnlocked
+            f.Add(1, v[0]);                                 // carModel
+            string[] types = { "car", "sport", "suv", "special" };
+            f.Add(53, v[39] >= 0 && v[39] < types.Length ? types[v[39]] : "car");
+            f.Add(7, v[1]); f.Add(8, v[2]);                 // carColour1, carColour2 (app colour indexes)
+            f.Add(10, v[3]);                                // windowTint
+            f.Add(11, v[16] != 0 ? 1 : 0);                  // bulletProofTyres
+            f.Add(12, v[7]); f.Add(13, v[8]);               // carEngine, carBrakes
+            f.Add(14, v[11]);                               // carExhaust
+            int wheels = v[10] == 8 || v[10] == 9 ? 31 : v[10] == 11 || v[10] == 12 ? 30 : v[27] - 1; // func_221
+            f.Add(15, wheels > 0 ? v[9] % wheels : v[9]);   // carWheel (func_220, without custom tyres)
+            f.Add(26, v[4]); f.Add(27, v[5]); f.Add(28, v[6]); // tyre smoke colour
+            f.Add(29, v[14]); f.Add(30, v[13]);             // carHorn, carArmour
+            f.Add(31, v[17]); f.Add(32, v[12]);             // carTurbo, carSuspension
+            f.Add(33, v[15]); f.Add(25, v[18]);             // carXenonLights, tyreSmoke
+            f.Add(34, v[10]);                               // carWheelType
+            for (int i = 0; i < 7; i++) f.Add(39 + i, v[24 + i]); // engine..suspension counts
+            for (int i = 0; i < 5; i++) f.Add(16 + i, v[34 + i]); // carHorn1..5 (f_33 is the array's size)
+            float price = System.BitConverter.ToSingle(System.BitConverter.GetBytes(v[31]), 0);
+            f.Add(52, price.ToString("0.000000", CultureInfo.InvariantCulture)); // carPriceModifier
+            f.Add(36, (v[32] & 1) != 0 ? 1 : 0);            // carColour1Unlocked
+            f.Add(37, (v[32] & 2) != 0 ? 1 : 0);            // carColour2Unlocked
+            f.Add(72, 3);                                   // newItemUnlocks: both bits in story mode
         }
 
         sealed class Fields
