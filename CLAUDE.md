@@ -61,8 +61,10 @@ so `MemoryBridge.WriteCarOrder` writes the order already accepted (`f_36` = 1). 
 applies it and clears `f_36`. `external/Program.cs` does this automatically: each new order in the app's
 cloud file is written into the game (`shared/CarOrder.cs` parses it); applied order uids go to
 `car-orders-applied.txt` so they are never delivered twice. Verified in game. `cars` dumps the orders;
-`--log-car-orders` records every change in `car-orders.txt`. Not done yet: the app also asks for
-`GTA5/car/gamesc.json` (game → app car list) and gets 404.
+`--log-car-orders` records every change in `car-orders.txt`. The game → app car file
+`GTA5/car/gamesc.json` is built by `shared/CarGameData.cs` (each character's default car with the values
+from social_controller's func_210, the game's appUID from slot 272, everything unlocked) and written to
+`cloud/` by the program; without it the app only shows Franklin. Verified: the app shows all three cars.
 
 ## Original APK (in progress; see docs/apk-analysis.md and apk/README.md)
 

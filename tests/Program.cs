@@ -131,5 +131,11 @@ Check(Http("POST","http://127.0.0.1:18765/api/action/feed").StartsWith("404"), "
   Check(new CarOrderLedger(lp).Applied(777) && !new CarOrderLedger(lp).Applied(778), "car: applied orders remembered");
   System.IO.File.Delete(lp);
 }
+{
+  var gd=CarGameData.Build(-5);
+  Check(gd.StartsWith("{\"singleplayer0\":{\"35\":\"1\",\"1\":\"-1008861746\"") && gd.Contains("\"singleplayer1\":{\"35\":\"1\",\"1\":\"736902334\"")
+     && gd.Contains("\"singleplayer2\":{\"35\":\"1\",\"1\":\"-1435919434\"") && gd.Contains("\"52\":\"3.250000\"") && gd.Contains("\"appUID\":\"-5\"")
+     && CarOrder.Parse(gd).Count==0, "car: game car file has the three characters: "+gd.Substring(0,80));
+}
 Console.WriteLine(fails==0?"CORE OK":"CORE FAILS "+fails);
 srv.Dispose(); return fails;

@@ -363,6 +363,9 @@ namespace IFruitRevival
 
         public int CarOrderUid(int character) => ReadI32(Slot(131 + character * 41 + 26));
 
+        /// <summary>The id the game gave the car app (app struct slot 272, written with "appUID").</summary>
+        public int CarAppUid() => StillValid() ? ReadI32(Slot(272)) : 0;
+
         /// <summary>True while an order is waiting at LS Customs for this character (f_36).</summary>
         public bool CarOrderWaiting(int character) => ReadI32(Slot(131 + character * 41 + 36)) != 0;
 

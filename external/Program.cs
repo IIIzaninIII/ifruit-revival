@@ -109,6 +109,8 @@ namespace IFruitRevival
             var ledger = new CarOrderLedger(Path.Combine(dir, "car-orders-applied.txt"));
             var carSaid = new Dictionary<int, int>(); // character -> uid already reported as waiting
             DateTime carFileTime = DateTime.MinValue;
+            string gameCarFile = Path.Combine(dir, "cloud", "members_sc_" + RosEmulator.RockstarId + "_GTA5_car_gamesc.json");
+            string lastGameData = File.Exists(gameCarFile) ? File.ReadAllText(gameCarFile) : null;
             List<CarOrder> appOrders = new List<CarOrder>();
             long nextCarCheck = 0;
             string carOrdersPath = Path.Combine(dir, "car-orders.txt");
@@ -141,6 +143,13 @@ namespace IFruitRevival
                         continue;
                     }
                     if (mem.WriteCarOrder(o, Log)) Log("Car order from the app sent to the game for " + o.Who + ".");
+                }
+                // The game's car file for the app (Michael's, Franklin's and Trevor's cars); see CarGameData.
+                string gameData = CarGameData.Build(mem.CarAppUid());
+                if (gameData != lastGameData)
+                {
+                    try { File.WriteAllText(gameCarFile, gameData); lastGameData = gameData; }
+                    catch (IOException) { }
                 }
                 if (!logCarOrders) return;
                 string dump = mem.DumpCarOrders();
