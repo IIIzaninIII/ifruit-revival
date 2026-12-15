@@ -72,8 +72,9 @@ adb shell "run-as com.rockstargames.ifruit sh -c 'echo http://192.168.15.100:876
 2. Open iFruit, log in to "Social Club" with any e-mail and the **PIN** shown by the program as the
    password.
 3. Everything the app sends is in `ros-log.txt` next to the program; uploaded cloud files are in
-   `cloud/`. Title assets (`v3_appconfig_and.xml`, `v3_dlc_packages.json`, localisation) are served
-   from embedded copies under `shared/ros-static/`.
+   `cloud/`. Title assets (`v3_appconfig_and.xml`, localisation, country lists, terms) are
+   downloaded from Rockstar's CDN the first time the app asks and cached in `ros-static/` next to
+   the program; none of Rockstar's files are in this repository. The DLC list is always served empty.
 4. Chop sync: the app uploads its save as `GTA5/dog/appsc.json` (values go into the simulation,
    clamped to 0..100 / training 0..4) and reads `GTA5/dog/gamesc.json`, which the server builds from
    the current simulation, i.e. what the game side has.

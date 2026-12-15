@@ -18,7 +18,10 @@ var rosDir=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"chop-ros-test-"+
 var ros=new RosEmulator(sim2,"4321",rosDir,null,()=>t); ros.PresenceHoldMs=0; srv.Ros=ros;
 // Stand-in for Rockstar's CDN (no internet in tests): only the Portuguese privacy policy exists there.
 int cdnCalls=0;
-ros.CdnFetch=rel=>{ cdnCalls++; return rel.EndsWith("legal/pp/pp_pt.xml") ? System.Text.Encoding.UTF8.GetBytes("<pp><Version>3</Version><Text>ORIGINAL</Text></pp>") : null; };
+ros.CdnFetch=rel=>{ cdnCalls++;
+    if (rel.EndsWith("legal/pp/pp_pt.xml")) return System.Text.Encoding.UTF8.GetBytes("<pp><Version>3</Version><Text>ORIGINAL</Text></pp>");
+    if (rel.EndsWith("v3_appconfig_and.xml")) return new byte[300];
+    return null; };
 string Http(string method,string url,string body=null,string ct=null){
   var req=(HttpWebRequest)WebRequest.Create(url); req.Method=method;
   if(body!=null){ var b=System.Text.Encoding.UTF8.GetBytes(body); req.ContentType=ct??"application/x-www-form-urlencoded"; using(var st=req.GetRequestStream()) st.Write(b,0,b.Length); }
@@ -64,6 +67,7 @@ Check(Http("POST",B+"Presence.asmx/WaitMessage","x=1").StartsWith("200"), "ros: 
 Check(Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/titles/whatever.xml").StartsWith("404"), "ros: unknown route 404");
 var cfg=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/v3_appconfig_and.xml");
 Check(cfg.StartsWith("200 ") && cfg.Length>100, "ros: appconfig served ("+cfg.Length+")");
+Check(System.IO.File.Exists(System.IO.Path.Combine(rosDir,"ros-static","Titles","gta5ifruit","pcros","v3_appconfig_and.xml")), "ros: appconfig from the CDN cached on disk");
 var head=Http("HEAD","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/v3_dlc_packages.json");
 Check(head.StartsWith("200"), "ros: dlc HEAD ok");
 var dlc=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/v3_dlc_packages.json");

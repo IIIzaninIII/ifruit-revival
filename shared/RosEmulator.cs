@@ -215,9 +215,10 @@ namespace IFruitRevival
             return RosResponse.Error("DoesNotExist", null, 404);
         }
 
-        /// <summary>Serves captured Rockstar CDN files (embedded ros-static/* or dataDir override).
-        /// Anything else the real CDN still hosts (the original terms and privacy policy) is fetched
-        /// once and cached under dataDir. Rockstar's texts are never shipped in this repository.</summary>
+        /// <summary>Serves Rockstar's CDN files (app config, localisation, country lists, terms):
+        /// downloaded from the real CDN the first time and cached under dataDir/ros-static. None of
+        /// Rockstar's files are shipped in this repository; the only embedded ones are our own
+        /// fallback notices for the legal texts.</summary>
         private RosResponse CloudStatic(RosRequest r)
         {
             string path = r.Path.Replace('\\', '/');
