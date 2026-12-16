@@ -23,6 +23,12 @@
    takes the default ("*_DEF") images, like a player with no console, and the plate buttons use
    images the OBB has: the grey plus, the cross and the lock.
 
+6) Chop's yard: 1.11 always builds the Vinewood Hills scene ("Apartment", SafeHouse type 1); the
+   Forum Drive one ("Garden", type 0) is still in the library but never built. 1.10 picked it from
+   the game's chopSafeHouse. The scene builder's constructor call now goes to a few instructions in
+   the unused bytes after the code segment (which grows to cover them) that read chopSafeHouse and
+   build the Garden when it is 0.
+
 Usage: python apk/patch_libifruit.py <path-to-libifruit.so>
 """
 from __future__ import print_function
@@ -53,7 +59,39 @@ PATCHES = [
     # ADDPLATE_BUTTON / BIN_BUTTON lookups → the freed "*_PC" name slots, renamed below.
     (0x283B84, 0x910D2021, 0x9119EC21, "add plate button image"),
     (0x283BD4, 0x910D6021, 0x91199421, "delete plate button image"),
+    # Scene builder (0x3df5a0): bl Apartment::Apartment (0x3e5aec) → bl YARD_CODE.
+    (0x3DF600, 0x9400193B, 0x94063984, "Chop's yard from chopSafeHouse"),
 ]
+
+# Called with x20 = the new 0x40-byte scene object; ends in a tail call to the chosen constructor.
+YARD_CODE_OFFSET = 0x56DC10
+YARD_CODE = [
+    0xA9BD7BFD,  # stp x29, x30, [sp, #-0x30]!
+    0x910003FD,  # mov x29, sp
+    0x97F4AD0A,  # bl 0x299040 (app save data)
+    0xF90017E0,  # str x0, [sp, #0x28]
+    0xB0FFFD21,  # adrp x1, 0x512000
+    0x9131C021,  # add x1, x1, #0xc70 ("chopSafeHouse")
+    0x910043E0,  # add x0, sp, #0x10
+    0x97F15E65,  # bl 0x1c55c0 (std::string from the key)
+    0xF94017E0,  # ldr x0, [sp, #0x28]
+    0x910043E1,  # add x1, sp, #0x10
+    0x97F4B1D2,  # bl 0x29a380 (get int)
+    0xB9002BE0,  # str w0, [sp, #0x28]
+    0x394043E8,  # ldrb w8, [sp, #0x10]
+    0x36000068,  # tbz w8, #0, +12 (short string)
+    0xF94013E0,  # ldr x0, [sp, #0x20]
+    0x97EC0C75,  # bl 0x70e20 (free)
+    0xB9402BE8,  # ldr w8, [sp, #0x28]
+    0xAA1403E0,  # mov x0, x20
+    0xA8C37BFD,  # ldp x29, x30, [sp], #0x30
+    0x34000048,  # cbz w8, +8
+    0x17F9DFA3,  # b 0x3e5aec (Apartment: Vinewood Hills)
+    0x17F9DE94,  # b 0x3e56b4 (Garden: Forum Drive)
+]
+CODE_SEGMENT_PHDR = 1           # PT_LOAD r-x, file and memory size 0x56dc04 in 1.11
+CODE_SEGMENT_SIZE = 0x56DC04
+CODE_SEGMENT_NEXT = 0x56DF28    # file offset of the next segment
 
 # Image names: (offset, original name, new name). Each slot keeps its size; the new name must fit.
 # The two "*_PC" slots are unused once PC takes the default images.
@@ -115,6 +153,23 @@ def patch(path):
             data[off:off + size] = new_slot
             print("patched image name %s -> %s at %#x" % (orig.decode(), new.decode(), off))
             changed += 1
+    code = b"".join(struct.pack("<I", w) for w in YARD_CODE)
+    end = YARD_CODE_OFFSET + len(code)
+    ph = struct.unpack_from("<Q", data, 0x20)[0] + CODE_SEGMENT_PHDR * struct.unpack_from("<H", data, 0x36)[0]
+    seg_type, seg_flags, seg_off, seg_va = struct.unpack_from("<IIQQ", data, ph)
+    seg_filesz, seg_memsz = struct.unpack_from("<QQ", data, ph + 0x20)
+    if seg_type != 1 or seg_flags != 5 or seg_off != 0 or seg_va != 0:
+        sys.exit("unexpected program header %d (different app version?)" % CODE_SEGMENT_PHDR)
+    if bytes(data[YARD_CODE_OFFSET:end]) == code and seg_filesz == end:
+        print("already patched Chop's yard code at %#x" % YARD_CODE_OFFSET)
+    elif seg_filesz != CODE_SEGMENT_SIZE or seg_memsz != CODE_SEGMENT_SIZE or end > CODE_SEGMENT_NEXT or \
+            any(data[CODE_SEGMENT_SIZE:end]):
+        sys.exit("unexpected code segment end (different app version?)")
+    else:
+        data[YARD_CODE_OFFSET:end] = code
+        struct.pack_into("<QQ", data, ph + 0x20, end, end)
+        print("patched Chop's yard code at %#x" % YARD_CODE_OFFSET)
+        changed += 1
     if changed:
         with open(path, "wb") as f:
             f.write(data)

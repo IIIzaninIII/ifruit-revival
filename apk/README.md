@@ -14,7 +14,7 @@ Nothing from the APK/OBB is committed. `build.py` patches the user's own copy in
 | `com/rockstargames/hal/andFile` | expected `patch.145` size 170282 → 192 (the placeholder we have) |
 | `com/rockstargames/ifruit/StartupActivity` | storage-permission result forced to "granted" |
 | `AndroidManifest.xml` | `usesCleartextTraffic`, `debuggable`, `allowNativeHeapPointerTagging=false` |
-| `lib/arm64-v8a/libifruit.so` | Release never requests destroy (Android 17 Scudo); skip Rockstar `kill_switch` sunset dialog |
+| `lib/arm64-v8a/libifruit.so` | Release never requests destroy (Android 17 Scudo); skip Rockstar `kill_switch` sunset dialog; Chop's yard picked from `chopSafeHouse` (Forum Drive garden at 0, as in 1.10) |
 | new `com/ifruitrevival/Redirect` ([smali](smali/com/ifruitrevival/Redirect.smali)) | reads `server.txt`, rewrites `http(s)://X.rockstargames.com/...` → `<server>/X.rockstargames.com/...` |
 
 The app is re-signed with a local key (`binaries/ifruit-revival.keystore`, created on the first build;
