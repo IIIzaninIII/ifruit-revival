@@ -57,13 +57,21 @@ namespace IFruitRevival
         private readonly Func<long> _now;
 
         public const long RockstarId = 100000001;
-        // Also the ownerID inside every save the app writes. Saves from before the rename carry the old
-        // name ("ChopRevival"); they are handed back to the app with the current one (OwnerFix).
-        public string Nickname = "IFruitRevival";
-        private static readonly Regex OldOwner = new Regex("\"ownerID\"\\s*:\\s*\"ChopRevival\"");
-        private string OwnerFix(string json) => OldOwner.Replace(json, "\"ownerID\":\"" + Nickname + "\"");
-        /// <summary>Platform reported as linked (OnlineService). Adjust after seeing what the app expects.</summary>
-        public string LinkedPlatform = "pcros";
+        // Social Club nickname (app settings, Plates tab title) and the ownerID inside every save the app
+        // writes. Taken from the local Steam persona so the whole app shows the player's name. Saves
+        // written under an earlier name are handed back to the app with the current one (OwnerFix).
+        public string Nickname = SteamPersona.Get() ?? "IFruitRevival";
+        /// <summary>Linked platform account name (invoice "Profile Name"); the nickname unless set.</summary>
+        public string PlatformUserName;
+        private static readonly Regex AnyOwner = new Regex("\"ownerID\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*\"");
+        private string OwnerFix(string json) => AnyOwner.Replace(json, _ => "\"ownerID\":\"" + JsonEscape(Nickname) + "\"");
+        /// <summary>
+        /// Platform reported as linked (OnlineService). libifruit maps the save's PlatformID through
+        /// { "Unknown", "np", "xbl", "sc" }; PC is 3, so the order invoice's "Profile Name" only shows the
+        /// UserName of an account whose OnlineService is "sc".
+        /// </summary>
+        public string LinkedPlatform = "sc";
+        string LinkedUserName => !string.IsNullOrEmpty(PlatformUserName) ? PlatformUserName : Nickname;
         /// <summary>How long a Presence WaitMessage long-poll is held before an empty reply.</summary>
         public int PresenceHoldMs = 25000;
         private readonly List<string> presenceMessages = new List<string>();
@@ -264,7 +272,8 @@ namespace IFruitRevival
             if (pl.EndsWith("/auth.asmx/createticketsc3") || pl.EndsWith("/auth.asmx/createticketsc"))
             {
                 // Any e-mail and password: there is a single local account.
-                string email = Get(form, "email") ?? Get(form, "login") ?? "chop@local";
+                string email = Get(form, "email") ?? Get(form, "login");
+                if (string.IsNullOrWhiteSpace(email)) email = LinkedUserName + "@local";
                 return RosResponse.Ok(TicketXml(IssueTicket(), email));
             }
             if (pl.EndsWith("/auth.asmx/createaccountsc") || pl.EndsWith("/auth.asmx/requestresetpassword"))
@@ -276,7 +285,8 @@ namespace IFruitRevival
             if (pl.EndsWith("/getlinkedaccountinfo"))
                 return RosResponse.Ok("<PlayerAccounts Count=\"1\"><PlayerAccount AccountId=\"" + RockstarId +
                                       "\" OnlineService=\"" + LinkedPlatform + "\" UserId=\"" + RockstarId +
-                                      "\" UserName=\"" + Nickname + "\"></PlayerAccount></PlayerAccounts>");
+                                      "\" UserName=\"" + WebUtility.HtmlEncode(LinkedUserName) +
+                                      "\"></PlayerAccount></PlayerAccounts>");
 
             // ---- presence / telemetry / misc services ----
             if (pl.Contains("/presence.asmx/waitmessage"))
@@ -615,23 +625,29 @@ namespace IFruitRevival
         }
 
         /// <summary>The game-side dog file, in the app's own wrapper and string-valued style.</summary>
-        // Where Chop lives in the game (the app reads it from the game file). IFruitRevival does not read
-        // it from the game yet, so echo the value the app last sent; 0 until then.
+        // Where Chop lives in the game (the app picks the yard from it): GameChopSafeHouse once IFruitRevival
+        // has read it from the game, else the value the app last sent; 0 until then.
         private string _chopSafeHouse = "0";
+        public int? GameChopSafeHouse;
+        // The game sends a new random chopKilled each time the player kills Chop; when the app sees a value
+        // different from the one it stored it empties Chop's happiness and shows its "Chop died" tutorial.
+        // Null (key left out) until IFruitRevival sees Chop killed.
+        public int? ChopKilled;
 
         public string GameDogJson()
         {
             var s = _sim.Snapshot();
             var ci = CultureInfo.InvariantCulture;
             Func<float, string> pct = f => ((int)Math.Round(f)).ToString(ci);
-            return "{\"version\":1, \"ownerID\":\"" + Nickname + "\", \"saveData\":{" +
+            return "{\"version\":1, \"ownerID\":\"" + JsonEscape(Nickname) + "\", \"saveData\":{" +
                    "\"happiness\":\"" + pct(s.Happiness) + "\"," +
                    "\"hunger\":\"" + pct(s.Hunger) + "\"," +
                    "\"cleanliness\":\"" + pct(s.Cleanliness) + "\"," +
                    "\"trainingLevel\":\"" + s.TrainingLevel.ToString(ci) + "\"," +
                    "\"collar\":\"" + s.Collar.ToString(ci) + "\"," +
                    "\"usedApp\":\"1\"," +
-                   "\"chopSafeHouse\":\"" + _chopSafeHouse + "\"," +
+                   "\"chopSafeHouse\":\"" + (GameChopSafeHouse?.ToString(ci) ?? _chopSafeHouse) + "\"," +
+                   (ChopKilled.HasValue ? "\"chopKilled\":\"" + ChopKilled.Value.ToString(ci) + "\"," : "") +
                    "\"time_stamp\":\"" + _now().ToString(ci) + "\"}}";
         }
 
@@ -836,7 +852,7 @@ namespace IFruitRevival
                    "<PlayerAccountId>" + RockstarId + "</PlayerAccountId><Region>1</Region>" +
                    "<RockstarAccount><RockstarId>" + RockstarId + "</RockstarId><Age>30</Age><AvatarUrl></AvatarUrl>" +
                    "<CountryCode>BR</CountryCode><Email>" + WebUtility.HtmlEncode(email) + "</Email><LanguageCode>en</LanguageCode>" +
-                   "<Nickname>" + Nickname + "</Nickname></RockstarAccount>" +
+                   "<Nickname>" + WebUtility.HtmlEncode(Nickname) + "</Nickname></RockstarAccount>" +
                    "<Privileges>1,2,3,4,5,6,8,9,10,11,14,15,16,17,18,19,21,22,27</Privileges>";
         }
 

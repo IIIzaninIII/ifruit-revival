@@ -37,10 +37,12 @@ Check(ok.Contains("<Status>1</Status>") && tk.Length>10, "ros: any password retu
 // Real APK sends an obfuscated body (no plaintext password=); must still get a ticket.
 var opaque=Http("POST",B+"auth.asmx/CreateTicketSc3", "\x00\x01\x02obfuscated-ros-body");
 Check(opaque.Contains("<Status>1</Status>") && opaque.Contains("<Ticket>"), "ros: opaque body still gets ticket");
-Check(Http("POST",B+"socialclub.asmx/GetLinkedAccountInfo","ticket="+tk).Contains("OnlineService=\"pcros\""), "ros: linked PC account");
+Check(Http("POST",B+"socialclub.asmx/GetLinkedAccountInfo","ticket="+tk).Contains("OnlineService=\"sc\""), "ros: linked PC account");
 string C="http://127.0.0.1:18765/prod.ros.rockstargames.com/cloudservices/members/sc/100000001/GTA5/dog/gamepcros.json";
 var g0=Http("GET",C+"?ticket="+Uri.EscapeDataString(tk));
-Check(g0.StartsWith("200 ") && g0.Contains("\"ownerID\":\"IFruitRevival\"") && g0.Contains("\"usedApp\":\"1\""), "ros: game dog file built from sim: "+g0);
+string nick=SteamPersona.Get() ?? "IFruitRevival";
+Check(ok.Contains("<Nickname>"+WebUtility.HtmlEncode(nick)+"</Nickname>"), "ros: ticket nickname is the Steam persona");
+Check(g0.StartsWith("200 ") && g0.Contains("\"ownerID\":\""+nick+"\"") && g0.Contains("\"usedApp\":\"1\""), "ros: game dog file built from sim: "+g0);
 var mp="--XyZ\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"game.json\"\r\nContent-Type: application/json\r\n\r\n"+
        "{\"saveData\":{\"happiness\":\"90\",\"hunger\":70,\"cleanliness\":60,\"trainingLevel\":3,\"collar\":2,\"time_stamp\":5,\"usedApp\":0}}\r\n--XyZ--\r\n";
 Check(Http("POST",C+"?ticket=bogus",mp,"multipart/form-data; boundary=XyZ").StartsWith("401"), "ros: upload needs our ticket");
@@ -59,11 +61,14 @@ var back=Http("GET",D+"appsc.json?ticket="+Uri.EscapeDataString(tk));
 Check(back.StartsWith("200 ") && back.Contains("\"credits\":\"203\"") && back.Contains("\"hunger\":\"0\""), "ros: app file read back by its name, patched: "+back);
 string S="http://127.0.0.1:18765/prod.ros.rockstargames.com/cloud/11/cloudservices/members/sc/100000001/GTA5/ifruit/savedata.json?ticket="+Uri.EscapeDataString(tk);
 var sv=Http("GET",S); Check(sv.StartsWith("200 ") && sv.Contains("\"credits\":\"203\"") && sv.Contains("\"hunger\":\"-6\""), "ros: dog upload becomes the app's restore save (unpatched): "+sv);
-Check(sv.Contains("\"ownerID\":\"IFruitRevival\"") && !sv.Contains("ChopRevival"), "ros: save from before the rename served with the new owner");
+Check(sv.Contains("\"ownerID\":\""+nick+"\"") && !sv.Contains("ChopRevival"), "ros: save written under an older name served with the current owner");
 Check(Http("GET",C+"?ticket="+Uri.EscapeDataString(tk)).Contains("\"chopSafeHouse\":\"0\""), "ros: game file carries chopSafeHouse");
 var stj=Http("GET","http://127.0.0.1:18765/api/state");
 Check(stj.Contains("\"app\":{\"receivedAt\":"+t) && stj.Contains("\"credits\":\"203\"") && stj.Contains("\"hunger\":\"-6\""), "api: state carries the app's last save");
 var ros2=new RosEmulator(sim2,rosDir,null,()=>t); Check(ros2.AppSaveJson()!=null && ros2.AppSaveJson().Contains("\"credits\":\"203\""), "ros: app save reloaded after restart");
+Check(!ros2.GameDogJson().Contains("chopKilled"), "ros: no chopKilled until Chop is killed");
+ros2.GameChopSafeHouse=1; ros2.ChopKilled=4242;
+Check(ros2.GameDogJson().Contains("\"chopSafeHouse\":\"1\",\"chopKilled\":\"4242\""), "ros: game file carries the game's chopSafeHouse and chopKilled");
 Check(Http("POST",B+"Presence.asmx/WaitMessage","x=1").StartsWith("200"), "ros: presence answers");
 Check(Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/titles/whatever.xml").StartsWith("404"), "ros: unknown route 404");
 int cfgCalls=cdnCalls; var cfg=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/v3_appconfig_and.xml");
@@ -133,9 +138,9 @@ Check(Http("POST","http://127.0.0.1:18765/api/action/feed").StartsWith("404"), "
 }
 {
   var gd=CarGameData.Build(-5);
-  Check(gd.StartsWith("{\"singleplayer0\":{\"35\":\"1\",\"1\":\"-1008861746\"") && gd.Contains("\"singleplayer1\":{\"35\":\"1\",\"1\":\"736902334\"")
-     && gd.Contains("\"singleplayer2\":{\"35\":\"1\",\"1\":\"-1435919434\"") && gd.Contains("\"52\":\"3.250000\"") && gd.Contains("\"appUID\":\"-5\"")
-     && CarOrder.Parse(gd).Count==0, "car: game car file has the three characters: "+gd.Substring(0,80));
+  Check(gd.StartsWith("{\"singleplayer0\":{\"35\":\"0\",\"1\":\"-1008861746\"") && gd.Contains("\"singleplayer1\":{\"35\":\"0\",\"1\":\"736902334\"")
+     && gd.Contains("\"singleplayer2\":{\"35\":\"0\",\"1\":\"-1435919434\"") && gd.Contains("\"52\":\"3.250000\"") && gd.Contains("\"appUID\":\"-5\"")
+     && gd.Contains("\"55\":\"0\"") && CarOrder.Parse(gd).Count==0, "car: before the game connects every character is locked: "+gd.Substring(0,80));
 }
 {
   var mc=new int[43]; mc[0]=-1008861746; mc[1]=2; mc[2]=16; mc[7]=3; mc[9]=40; mc[10]=0; mc[27]=26; mc[24]=5; mc[33]=5; mc[34]=36213993;
@@ -143,7 +148,18 @@ Check(Http("POST","http://127.0.0.1:18765/api/action/feed").StartsWith("404"), "
   var gd=CarGameData.Build(1,new[]{mc,null,new int[43]});
   Check(gd.Contains("\"singleplayer0\":{\"35\":\"1\",\"1\":\"-1008861746\",\"53\":\"car\",\"7\":\"2\",\"8\":\"16\"") && gd.Contains("\"12\":\"3\"")
      && gd.Contains("\"15\":\"15\"") && gd.Contains("\"16\":\"36213993\"") && gd.Contains("\"52\":\"1.000000\"")
-     && gd.Contains("\"singleplayer2\":{\"35\":\"1\",\"1\":\"-1435919434\""), "car: game car file uses the car the game keeps for the app");
+     && gd.Contains("\"singleplayer2\":{\"35\":\"0\",\"1\":\"-1435919434\"") && gd.Contains("\"55\":\"-1\""),
+     "car: live car unlocks that character; empty block stays locked");
+  gd=CarGameData.Build(1,new[]{null,null,mc},null,1,new[]{true,true,false});
+  Check(gd.StartsWith("{\"singleplayer0\":{\"35\":\"1\",\"1\":\"-1008861746\"") && gd.Contains("\"singleplayer1\":{\"35\":\"1\",\"1\":\"736902334\"")
+     && gd.Contains("\"singleplayer2\":{\"35\":\"0\",\"1\":\"-1435919434\""),
+     "car: story-available characters get the default car unlocked; an unavailable one stays locked even with a live block");
+  gd=CarGameData.Build(1,null,null,1,new[]{false,true,false},new[]{0x1234,0x56});
+  Check(gd.Contains("\"spUnlocks\":{\"55\":\""+0x1234+"\",\"56\":\""+0x56+"\",\"46\":\"-1\""), "car: LS Customs part unlocks come from the game, paints all unlocked");
+  Check(CarGameData.Build(1).Contains("\"spUnlocks\":{\"55\":\"0\",\"56\":\"0\",\"46\":\"0\""), "car: nothing unlocked before a character is");
+  gd=CarGameData.Build(1,null,null,1,new[]{true,true,false},null,true);
+  Check(gd.StartsWith("{\"singleplayer0\":{\"35\":\"1\",\"1\":\"-1883869285\",\"38\":\"1\",\"26\":\"255\",\"27\":\"255\",\"28\":\"255\"},\"singleplayer1\""),
+     "car: Michael's Premier default sent with only the keys the game sends");
 }
 Check(CarGameData.Build(1,null,new[]{2,7,0}).Contains("\"57\":\"2\",\"58\":\"7\",\"59\":\"0\"") && CarGameData.Build(1).Contains("\"58\":\"0\""), "car: order counts sent for the free first order");
 { var pr=new RosEmulator(sim2,rosDir,null,()=>t); pr.NotifyCloudFileChanged("GTA5/car/gamesc.json");

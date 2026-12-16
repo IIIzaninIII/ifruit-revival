@@ -34,6 +34,15 @@ SAVE.f_APP.f_263     = usedApp != 0           // without it chop.c ignores the c
 // also: STAT_SET_BOOL("CHOP_APP_USED"); and the game SENDS "chopSafeHouse" (0/1) back (APP_SAVE_DATA)
 ```
 No notification is shown on sync, even in the original game.
+The game → app dog file `GTA5/dog/gamesc.json` is built by `RosEmulator.GameDogJson`. `chopSafeHouse` is
+bit 0 of save f_7236[6] (func_205(6); array size 10, read by `MemoryBridge.ChopSafeHouse`): 1 = Chop at
+Franklin's Vinewood Hills house. App 1.11 always built the Vinewood Hills scene (only the ambience
+followed the value); `apk/patch_libifruit.py` restores 1.10's choice (Forum Drive garden at 0). `chopKilled`: while Global_33961 (set by
+chop.c when the player kills Chop) is on, the game sends a new random int; libifruit, on a value different
+from the stored one, sets happiness 0 and `ChopTutorialDead` = 1. That global is outside the save; on
+Enhanced 1.0.1158.16 it is Global_33978 (+17, verified by killing Chop in game: 1 from the kill until
+Chop respawns; 33979 is chop.c's Global_33962, on while the player interacts with Chop). `MemoryBridge.ChopKilledByPlayer` reads it only when the app struct sits at slot 135117
+of its allocation, and the program sets a new `RosEmulator.ChopKilled` on each 0 → 1.
 Without valid data, `chop.c` (func_43) treats Chop as unhappy (returns 2) and refuses tricks.
 Ranges: >66 happy (does tricks), 33–66 obeys, <=33 refuses.
 
@@ -63,9 +72,19 @@ cloud file is written into the game (`shared/CarOrder.cs` parses it); applied or
 `car-orders-applied.txt` so they are never delivered twice. Verified in game. `cars` dumps the orders;
 `--log-car-orders` records every change in `car-orders.txt`. The game → app car file
 `GTA5/car/gamesc.json` is built by `shared/CarGameData.cs` and written to `cloud/` by the program; without
-it the app only shows Franklin. Per character it sends the car the game keeps for the app (slots
-1 + c×43, 43 fields, updated by LS Customs; mapped like social_controller's upload), or the default car
-from func_210 when that block is empty. `appdata` carries the game's appUID (slot 272) and
+it the app only shows Franklin. On start the program keeps the last file built from the game (appUID set),
+so restarts do not reset cars or order counts. Characters start locked (`carUnlocked=0`) until the game is
+read; then they unlock like social_controller's default-car upload (`MemoryBridge.StoryCharacters`, verified
+in game): Franklin always, Michael / Trevor once the first mission is done (save f_9094.f_330[0]), the
+character is playable (f_2370.f_539.f_2348[c]) and not killed in the ending (f_9094.f_99.f_58[135]/[136]).
+Those slots are read relative to the app struct and only trusted when the arrays' size slots read 3/100/146.
+Per character it sends the car the game keeps for the app (slots 1 + c×43, 43 fields, updated by LS Customs;
+mapped like social_controller's upload), or the default car from func_210 when that block is empty.
+Michael's default is the Premier instead of the Tailgater while story flag f_58[128] is set and [131] is not
+(func_486); func_210 has no values for it, so only carUnlocked/carModel/tyre smoke keys are sent.
+`spUnlocks`: unlockBitset1/2 are built like func_479/func_435 from the story's LS Customs unlock bitset
+(save f_2370.f_539.f_2241, 5 words; `MemoryBridge.CarModUnlocks`), so the app only sells parts the game
+sells; paints (carColoursUnlocked0..5) are all unlocked, as in story mode. `appdata` carries the game's appUID (slot 272) and
 `orderCount_sp0..2` = orders LS Customs applied (f_285, slots 286..288): the app shows Franklin's order
 "on the house" only while his count is 0, matching the game's free first order. The app's price and
 summary are computed against this car, so they match what LS Customs charges. Verified in game and app.

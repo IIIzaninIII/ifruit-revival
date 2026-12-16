@@ -100,6 +100,15 @@
         <div class="muted" id="collarTxt"></div></div>
     </section>
 
+    <section class="card" id="gameCard" hidden>
+      <h2>From the game</h2>
+      <dl class="kv" id="gameKv"></dl>
+      <h2 style="margin-top:14px">LS Customs</h2>
+      <div class="stages" id="chars"></div>
+      <dl class="kv" id="carKv"></dl>
+      <p class="muted">Read from your save and sent to the iFruit app, as the game did when Rockstar's servers were up.</p>
+    </section>
+
     <section class="card" id="appCard" hidden>
       <h2>iFruit app data <span class="muted" id="appWhen" style="text-transform:none;letter-spacing:0"></span></h2>
       <div class="bar"><label><span>Drink</span><span id="dV"></span></label><div class="track"><div class="fill" id="dB"></div></div></div>
@@ -221,6 +230,30 @@ function render(s){
   $('collarBig').style.background = collarColor(s, s.collar);
   $('collarTxt').textContent = collarName(s, s.collar) + ' (texture #' + s.collar + ')';
   renderApp(s);
+  renderGame(g.fromGame);
+}
+
+const CHARS = ['Michael','Franklin','Trevor'];
+const bitCount = n => { let c = 0; for (n >>>= 0; n; n >>>= 1) c += n & 1; return c; };
+function renderGame(f){
+  $('gameCard').hidden = !f; if (!f) return;
+  const kv = (id, rows) => $(id).innerHTML = rows.filter(r => r[1] != null).map(r => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join('');
+  kv('gameKv', [
+    ["Chop's home", f.chopSafeHouse == null ? 'unknown' : f.chopSafeHouse ? 'Vinewood Hills' : 'Forum Drive'],
+    ['Chop', f.chopKilled == null ? 'not known on this game version' : f.chopKilled ? 'killed (until he respawns)' : 'alive'],
+    ['"Chop died" sent to app', f.chopKilledSentAt ? ago(Date.now()/1000 - f.chopKilledSentAt) : 'not this session'],
+  ]);
+  const ch = f.characters, n = f.orderCounts || [];
+  $('chars').innerHTML = CHARS.map((c,i) => {
+    const open = ch ? ch[i] : false;
+    return `<div class="stage ${open?'':'locked'}">${open?'':'🔒 '}${c}<b>${n[i] != null ? n[i] : '—'}</b><span class="muted">orders applied</span></div>`;
+  }).join('');
+  const m = f.modUnlocks;
+  kv('carKv', [
+    ["Michael's default car", f.michaelPremier ? 'Premier' : 'Tailgater'],
+    ['Part unlocks', m ? (bitCount(m[0] & 0x3FFFFFFF) + bitCount(m[1] & 0x7FFFF)) + ' of 49' : 'unknown'],
+    ['Paints', 'all unlocked (story mode)'],
+  ]);
 }
 
 // Bit b of collarsBitfield -> game texture (libifruit table: texture -> bit = 1,2,3,5,0,4).

@@ -26,6 +26,8 @@ namespace IFruitRevival
             public int[] Horns; public float Price; public int Colour1, Colour2;
         }
 
+        const int Premier = unchecked((int)0x8FB66F9B);
+
         static readonly int[] CommonHorns = { 1766676233, -1390777827, -1751761149, 1732399718 };
 
         static readonly Car[] Cars =
@@ -44,34 +46,51 @@ namespace IFruitRevival
         /// <summary>
         /// The file's text. <paramref name="appUid"/> is the game's (app struct slot 272); 0 if unknown.
         /// <paramref name="liveCars"/>[c], when given, is character c's car as the game keeps it for the app
-        /// (the 43 slots of Global_114963.f_20127[c], low 32 bits each; LS Customs updates them). A character
-        /// whose block has no model gets the default car the game would have sent first.
+        /// (the 43 slots of Global_114963.f_20127[c], low 32 bits each; LS Customs updates them).
+        /// <paramref name="storyCharacters"/>[c] is whether the story has made character c available
+        /// (MemoryBridge.StoryCharacters). As in social_controller, an available character whose block is still
+        /// empty gets the default car unlocked; an unavailable one stays locked. Without story data a character
+        /// is unlocked only once its block has a model. With no game data at all — before the PC is connected —
+        /// every character is locked (carUnlocked=0) and the default cars are only a preview.
         /// <paramref name="orderCounts"/>[c] is how many app orders LS Customs applied for character c
         /// (app struct f_285, raised by carmod_shop's func_3003); the app reads it as orderCount_spN and offers
         /// Franklin's order "on the house" only while his count is 0, as the game charges nothing then.
         /// <paramref name="plateCharacter"/> picks whose plate style (car f_23) goes in the "plate" block, as the
         /// game's upload writes it for the character it syncs; without it the app reads style 0 and lists the
         /// plate as changed in every order.
+        /// <paramref name="michaelPremier"/> sends the Premier as Michael's default car (MemoryBridge.MichaelDrivesPremier).
         /// </summary>
-        public static string Build(int appUid, int[][] liveCars = null, int[] orderCounts = null, int plateCharacter = 1)
+        public static string Build(int appUid, int[][] liveCars = null, int[] orderCounts = null, int plateCharacter = 1,
+                                   bool[] storyCharacters = null, int[] modUnlocks = null, bool michaelPremier = false)
         {
             var sb = new StringBuilder("{");
+            bool anyUnlocked = false;
             for (int ci = 0; ci < Cars.Length; ci++)
             {
                 var c = Cars[ci];
                 sb.Append('"').Append(c.Block).Append("\":{");
                 var f = new Fields(sb);
                 int[] live = liveCars != null && ci < liveCars.Length ? liveCars[ci] : null;
-                if (live != null && live.Length >= 43 && live[0] != 0)
+                bool? story = storyCharacters != null && ci < storyCharacters.Length ? storyCharacters[ci] : (bool?)null;
+                if (live != null && live.Length >= 43 && live[0] != 0 && story != false)
                 {
                     LiveCar(f, live);
+                    anyUnlocked = true;
                     sb.Append("},");
                     continue;
                 }
-                f.Add(35, 1);                       // carUnlocked
-                f.Add(1, c.Model);                  // carModel
+                // The default car social_controller sends (func_486 / func_210): unlocked once the story has
+                // made the character available, otherwise a locked preview.
+                bool unlocked = story == true;
+                anyUnlocked |= unlocked;
+                // func_486 swaps Michael's Tailgater for the Premier during part of the story, and func_210
+                // has no per-model values for it, so the game sends only these first keys.
+                bool premier = ci == 0 && michaelPremier;
+                f.Add(35, unlocked ? 1 : 0);        // carUnlocked
+                f.Add(1, premier ? Premier : c.Model); // carModel
                 f.Add(38, 1);                       // tyreSmokeColourEnabled
                 f.Add(26, 255); f.Add(27, 255); f.Add(28, 255);
+                if (premier) { sb.Append("},"); continue; }
                 f.Add(53, c.Type);                  // carType
                 f.Add(39, c.Engine); f.Add(40, c.Brakes); f.Add(41, c.Exhaust); f.Add(42, c.Wheel);
                 f.Add(43, c.Horn); f.Add(44, c.Armour); f.Add(45, c.Suspension);
@@ -95,10 +114,14 @@ namespace IFruitRevival
                 new Fields(sb).Add(9, pc[23]);                // carPlateBack
             }
             sb.Append("},\"spUnlocks\":{");
-            // unlockBitset1/2 and carColoursUnlocked0..5 come from story progress in the game's script;
-            // here everything is unlocked.
+            // Nothing is unlocked until a character is. Then unlockBitset1/2 carry the story's LS Customs unlocks
+            // (modUnlocks, from MemoryBridge.CarModUnlocks; all bits without it) and carColoursUnlocked0..5 all
+            // bits: in story mode social_controller unlocks every paint (func_427).
             var u = new Fields(sb);
-            foreach (int k in new[] { 55, 56, 46, 47, 48, 49, 50, 51 }) u.Add(k, -1);
+            int all = anyUnlocked ? -1 : 0;
+            u.Add(55, anyUnlocked && modUnlocks != null && modUnlocks.Length > 0 ? modUnlocks[0] : all); // unlockBitset1
+            u.Add(56, anyUnlocked && modUnlocks != null && modUnlocks.Length > 1 ? modUnlocks[1] : all); // unlockBitset2
+            foreach (int k in new[] { 46, 47, 48, 49, 50, 51 }) u.Add(k, all);
             sb.Append("}}");
             return sb.ToString();
         }

@@ -373,6 +373,98 @@ namespace IFruitRevival
         }
 
         /// <summary>
+        /// Which story characters social_controller would offer in the app (its default-car upload): Franklin
+        /// always; Michael / Trevor once the first mission is done (f_9094.f_330[0]), the character is playable
+        /// (f_2370.f_539.f_2348[c]) and was not killed in the ending (f_9094.f_99.f_58[135] / [136]). Slots are
+        /// relative to the app struct (save global + f_20127); null when the arrays' size slots do not match,
+        /// so a different game layout never unlocks anything by mistake.
+        /// </summary>
+        public bool[] StoryCharacters()
+        {
+            if (!StillValid()) return null;
+            const int playable = 5257 - 20127, missions = 9094 + 330 - 20127, flags = 9094 + 99 + 58 - 20127;
+            if (ReadI32(Slot(playable)) != 3 || ReadI32(Slot(missions)) != 100 || ReadI32(Slot(flags)) != 146) return null;
+            bool firstMission = ReadI32(Slot(missions + 1)) != 0;
+            bool Available(int c, int deadFlag) =>
+                firstMission && ReadI32(Slot(playable + 1 + c)) != 0 && ReadI32(Slot(flags + 1 + deadFlag)) == 0;
+            return new[] { Available(0, 135), true, Available(2, 136) };
+        }
+
+        /// <summary>
+        /// Whether social_controller would send the Premier as Michael's default car instead of the Tailgater
+        /// (func_486: story flag f_9094.f_99.f_58[128] set and [131] not). False when the flags cannot be read.
+        /// </summary>
+        public bool MichaelDrivesPremier()
+        {
+            if (!StillValid()) return false;
+            const int flags = 9094 + 99 + 58 - 20127;
+            return ReadI32(Slot(flags)) == 146 && ReadI32(Slot(flags + 1 + 128)) != 0 && ReadI32(Slot(flags + 1 + 131)) == 0;
+        }
+
+        // Global_33961 in the decompiled chop.c (1 from the player killing Chop until it spawns again) is
+        // outside the save, so its index moves between builds. Only known for Enhanced 1.0.1158.16, where the
+        // app struct is at slot 135117 of the globals allocation and that global is 33978 (verified in game;
+        // 33979, chop.c's Global_33962, is set while the player interacts with Chop, not when Chop dies).
+        const int KnownStructSlot = 135117, ChopKilledGlobal = 33978;
+        long _slotFor;
+        int _structSlot;
+
+        /// <summary>Whether the player has killed Chop and it has not spawned again; null on unknown builds.</summary>
+        public bool? ChopKilledByPlayer()
+        {
+            if (!StillValid()) return null;
+            if (_slotFor != StructAddr)
+            {
+                AllocOf(StructAddr, out long ab, out _);
+                _structSlot = (int)((StructAddr - ab) / 8);
+                _slotFor = StructAddr;
+            }
+            if (_structSlot != KnownStructSlot) return null;
+            int v = ReadI32(Slot(ChopKilledGlobal - KnownStructSlot));
+            return v == 0 || v == 1 ? v == 1 : (bool?)null;
+        }
+
+        /// <summary>
+        /// The dog app's chopSafeHouse as social_controller sends it: bit 0 of safehouse 6's state
+        /// (f_7236[6], func_205(6)), set once Chop lives at Franklin's Vinewood Hills house. Null when the
+        /// array's size slot does not read 10.
+        /// </summary>
+        public int? ChopSafeHouse()
+        {
+            if (!StillValid()) return null;
+            const int houses = 7236 - 20127;
+            if (ReadI32(Slot(houses)) != 10) return null;
+            return ReadI32(Slot(houses + 1 + 6)) & 1;
+        }
+
+        // LS Customs unlock ids behind each bit of the app's unlockBitset1 / unlockBitset2, in bit order
+        // (social_controller func_479 / func_435); -1 = always unlocked.
+        static readonly int[] UnlockBitset1 = { -1, -1, 43, 44, 45, 55, 56, 57, 58, 59, 60, -1, 47, 48, 49, 50, -1, 13, 14, 15, 16, -1, 77, -1, -1, -1, -1, -1, -1, 46 };
+        static readonly int[] UnlockBitset2 = { -1, 5, 6, 7, 8, 29, 30, 31, 32, 33, -1, 81, 51, 61, -1, 34, 35, 36, 37 };
+
+        /// <summary>
+        /// The app's spUnlocks unlockBitset1 / unlockBitset2, built like social_controller from the story's
+        /// LS Customs unlocks (save f_2370.f_539.f_2241, a 5-word bitset; func_436), so the app only offers the
+        /// parts the game sells. Null when that array's size slot does not read 5.
+        /// </summary>
+        public int[] CarModUnlocks()
+        {
+            if (!StillValid()) return null;
+            const int bits = 5150 - 20127;
+            if (ReadI32(Slot(bits)) != 5) return null;
+            var w = new int[5];
+            for (int i = 0; i < 5; i++) w[i] = ReadI32(Slot(bits + 1 + i));
+            int Pack(int[] ids)
+            {
+                int v = 0;
+                for (int b = 0; b < ids.Length; b++)
+                    if (ids[b] < 0 || ((w[ids[b] / 32] >> (ids[b] % 32)) & 1) != 0) v |= 1 << b;
+                return v;
+            }
+            return new[] { Pack(UnlockBitset1), Pack(UnlockBitset2) };
+        }
+
+        /// <summary>
         /// App orders LS Customs applied per character: f_285[c] (slots 286..288), at least 1 once f_281[c]
         /// (slots 282..284, "first order used") is set.
         /// </summary>

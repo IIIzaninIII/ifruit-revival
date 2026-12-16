@@ -7,6 +7,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace IFruitRevival
@@ -43,6 +44,7 @@ namespace IFruitRevival
             Func<bool, string> doReset = null;
             var mem = new MemoryBridge();
             string status = "looking for GTA V";
+            string fromGame = "null", chopKilledSentAt = null; // what the app gets from the game, for the web page
 
             doReset = useDefault =>
             {
@@ -57,7 +59,8 @@ namespace IFruitRevival
 
             var server = new ChopServer(sim, () =>
                 "\"game\":{\"status\":\"" + status + "\",\"connected\":" + (mem.StructAddr != 0 ? "true" : "false") +
-                ",\"paused\":" + (paused ? "true" : "false") + ",\"hasOriginal\":" + (original != null ? "true" : "false") + "}");
+                ",\"paused\":" + (paused ? "true" : "false") + ",\"hasOriginal\":" + (original != null ? "true" : "false") +
+                ",\"fromGame\":" + (mem.StructAddr != 0 ? fromGame : "null") + "}");
             server.Command = cmd =>
             {
                 if (cmd == "reset") return doReset(false);
@@ -110,11 +113,29 @@ namespace IFruitRevival
             var carSaid = new Dictionary<int, int>(); // character -> uid already reported as waiting
             DateTime carFileTime = DateTime.MinValue;
             string gameCarFile = Path.Combine(dir, "cloud", "members_sc_" + RosEmulator.RockstarId + "_GTA5_car_gamesc.json");
-            string lastGameData = File.Exists(gameCarFile) ? File.ReadAllText(gameCarFile) : null;
+            // Until the game is found the app keeps what the game last reported (cars, unlocks, order counts),
+            // so a restart does not show default cars or a free first order again. With no game data yet
+            // every story character starts locked; the write loop unlocks them from the live car blocks.
+            string lastGameData = null;
+            try
+            {
+                if (File.Exists(gameCarFile)) lastGameData = File.ReadAllText(gameCarFile);
+                if (lastGameData == null || !Regex.IsMatch(lastGameData, "\"appUID\":\"-?[1-9]"))
+                {
+                    lastGameData = CarGameData.Build(0);
+                    Directory.CreateDirectory(Path.GetDirectoryName(gameCarFile));
+                    File.WriteAllText(gameCarFile, lastGameData);
+                }
+            }
+            catch (IOException) { }
+            if (SteamPersona.Get() != null) Log("Social Club nickname from Steam: " + server.Ros?.Nickname);
+            else Log("Steam persona not found; nickname is " + server.Ros?.Nickname);
             List<CarOrder> appOrders = new List<CarOrder>();
             long nextCarCheck = 0;
             string carOrdersPath = Path.Combine(dir, "car-orders.txt");
             string lastCarOrders = null;
+            bool chopWasKilled = false;
+            var rng = new Random();
             Action deliverCarOrders = () =>
             {
                 long nowMs = Stopwatch.GetTimestamp() / (Stopwatch.Frequency / 1000);
@@ -145,8 +166,12 @@ namespace IFruitRevival
                     if (mem.WriteCarOrder(o, Log)) Log("Car order from the app sent to the game for " + o.Who + ".");
                 }
                 // The game's car file for the app (Michael's, Franklin's and Trevor's cars); see CarGameData.
-                string gameData = CarGameData.Build(mem.CarAppUid(), new[] { mem.CarForApp(0), mem.CarForApp(1), mem.CarForApp(2) }, mem.CarOrderCounts(),
-                                                    appOrders.Count > 0 ? appOrders[appOrders.Count - 1].Character : 1);
+                bool[] story = mem.StoryCharacters();
+                int[] mods = mem.CarModUnlocks(), counts = mem.CarOrderCounts();
+                bool premier = mem.MichaelDrivesPremier();
+                string gameData = CarGameData.Build(mem.CarAppUid(), new[] { mem.CarForApp(0), mem.CarForApp(1), mem.CarForApp(2) }, counts,
+                                                    appOrders.Count > 0 ? appOrders[appOrders.Count - 1].Character : 1,
+                                                    story, mods, premier);
                 if (gameData != lastGameData)
                 {
                     bool first = lastGameData == null;
@@ -154,6 +179,33 @@ namespace IFruitRevival
                     catch (IOException) { }
                     if (!first && lastGameData == gameData) server.Ros?.NotifyCloudFileChanged("GTA5/car/gamesc.json");
                 }
+                var ros = server.Ros;
+                int? house = mem.ChopSafeHouse();
+                if (ros != null && house.HasValue && ros.GameChopSafeHouse != house)
+                {
+                    ros.GameChopSafeHouse = house;
+                    ros.NotifyCloudFileChanged("GTA5/dog/gamesc.json");
+                }
+                // Like social_controller: a new random chopKilled once each time the player kills Chop.
+                bool killed = mem.ChopKilledByPlayer() == true;
+                if (ros != null && killed && !chopWasKilled)
+                {
+                    int v;
+                    do v = rng.Next(0, 65535); while (v == ros.ChopKilled);
+                    ros.ChopKilled = v;
+                    ros.NotifyCloudFileChanged("GTA5/dog/gamesc.json");
+                    Log("Chop was killed in the game; the app will be told.");
+                    chopKilledSentAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+                }
+                chopWasKilled = killed;
+                string Bools(bool[] b) => b == null ? "null" : "[" + string.Join(",", b.Select(x => x ? "true" : "false")) + "]";
+                string Ints(int[] n) => n == null ? "null" : "[" + string.Join(",", n) + "]";
+                bool? killedNow = mem.ChopKilledByPlayer();
+                fromGame = "{\"chopSafeHouse\":" + (house?.ToString() ?? "null") +
+                           ",\"chopKilled\":" + (killedNow.HasValue ? (killedNow.Value ? "true" : "false") : "null") +
+                           ",\"chopKilledSentAt\":" + (chopKilledSentAt ?? "null") +
+                           ",\"characters\":" + Bools(story) + ",\"michaelPremier\":" + (premier ? "true" : "false") +
+                           ",\"modUnlocks\":" + Ints(mods) + ",\"orderCounts\":" + Ints(counts) + "}";
                 if (!logCarOrders) return;
                 string dump = mem.DumpCarOrders();
                 string body = dump.Substring(dump.IndexOf('\n') + 1); // without the address line
