@@ -13,9 +13,16 @@ Nothing from the APK/OBB is committed. `build.py` patches the user's own copy in
 | `com/rockstargames/hal/andHttp.log`, `PresenceConnection.pLog` | empty stubs now log to logcat (tag `IFruitRevival`) |
 | `com/rockstargames/hal/andFile` | expected `patch.145` size 170282 → 192 (the placeholder we have) |
 | `com/rockstargames/ifruit/StartupActivity` | storage-permission result forced to "granted" |
-| `AndroidManifest.xml` | `usesCleartextTraffic`, `debuggable`, `allowNativeHeapPointerTagging=false` |
-| `lib/arm64-v8a/libifruit.so` | Release never requests destroy (Android 17 Scudo); skip Rockstar `kill_switch` sunset dialog; Chop's yard picked from `chopSafeHouse` (Forum Drive garden at 0, as in 1.10) |
+| `AndroidManifest.xml`, `res/values*/styles.xml` | `usesCleartextTraffic`, `debuggable`, `allowNativeHeapPointerTagging=false`; main screen may draw beside the camera cut-out |
+| `com/rockstargames/hal/andLabel` | auto-sized labels measure the advance width (`measureText`), not the ink bounds |
+| `com/rockstargames/hal/andLabel$andLabelImpl` | `onDraw` calls `LabelFit.fit` and redraws when it changed the scale |
+| `lib/arm64-v8a/libifruit.so` | see `patch_libifruit.py`: only `hal::PasswordInput` is never destroyed (Android 17 Scudo double free on login); skip Rockstar `kill_switch` sunset dialog; our own cloud config key; Portuguese plate counter text; PC players use the default images; Chop's yard picked from `chopSafeHouse` (Forum Drive garden at 0, as in 1.10) |
 | new `com/ifruitrevival/Redirect` ([smali](smali/com/ifruitrevival/Redirect.smali)) | reads `server.txt`, rewrites `http(s)://X.rockstargames.com/...` → `<server>/X.rockstargames.com/...` |
+| new `com/ifruitrevival/LabelFit` ([smali](smali/com/ifruitrevival/LabelFit.smali)) | narrows the letters of a one-line label that is up to 40% too wide for its fixed width |
+
+An earlier build made every native object's Release never destroy it. That stopped the login crash
+but left the old yard's objects alive after each minigame (Chop walked off, poop, ball, food and water
+stopped working); only the password field is exempt now.
 
 The app is re-signed with a local key (`binaries/ifruit-revival.keystore`, created on the first build;
 keep it, or later builds cannot be installed over the first one).
@@ -110,7 +117,7 @@ on Android 17 in December 2026:
 | Store | Opens the Rockstar Store in the browser | Works |
 | GTA V | Opens the GTA V page on rockstargames.com (address built into the app) | Works |
 | Social Club, Snapmatic, Lifeinvader | Open the browser; the old pages are gone and Rockstar redirects to its home or games page | Open a generic page |
-| LS Customs | Asks the server for license plates (`licenseplates.asmx/Get`), gets 404 and goes back to the home screen | Does not work |
+| LS Customs | Runs inside the app; cars and unlocks come from the game, orders are delivered to it | Works |
 
 - GTA LCS and GTA CTW show a generic beach image: their icons are not in the 1.10 OBB we use.
 - The web links depend on Rockstar's sites. If they go away, those items open an error page;

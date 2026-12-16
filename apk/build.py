@@ -165,7 +165,7 @@ def apply_patches():
         shutil.copy(os.path.join(ROOT, "apk", "smali", "com", "ifruitrevival", name), dst)
         print("added smali/com/ifruitrevival/" + name)
 
-    # Native: soften Release→destroy (Scudo double-free on login text fields).
+    # Native patches (see patch_libifruit.py).
     so = os.path.join(WORK, "lib", "arm64-v8a", "libifruit.so")
     run([sys.executable, os.path.join(ROOT, "apk", "patch_libifruit.py"), so])
 

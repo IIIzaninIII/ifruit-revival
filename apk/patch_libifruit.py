@@ -1,7 +1,10 @@
 """Patch libifruit.so for iFruit Revival.
 
-1) Android 17 Scudo: Release (0x2085a8) never reports "hit zero", so callers
-   skip destroy and avoid the login-screen double-free abort.
+1) Android 17 Scudo: the login screen's password field (hal::PasswordInput) is released once too
+   often, and Scudo aborts on the second free. Its vtable's Release slot now points to a copy of
+   Release that never reports "hit zero", so that one object is never destroyed. Every other object
+   is still destroyed: never destroying anything (the earlier fix) left the old garden's Chop, bowls
+   and poop alive after a minigame, fighting the new ones.
 
 2) Kill switch: after reading appconfig key "kill_switch", the app compares
    to 1 and shows the Dec 2022 sunset dialog. Replace the conditional branch
@@ -43,8 +46,6 @@ CLOUD_KEY_OFFSET = 0x58704C
 ROCKSTAR_KEY_SHA1 = "0d4b530aff4b7447dec207f3e033ac92a5054d76"
 
 PATCHES = [
-    # Release: cset w8, eq → mov w8, wzr
-    (0x2085A8, 0x1A9F17E8, 0x2A1F03E8, "Release never-destroy"),
     # kill_switch: b.ne 0x2b9c80 → b 0x2b9c80 (always skip sunset UI)
     # at 0x2b9a48, imm = (0x2b9c80 - 0x2b9a48) / 4 = 0x8e
     (0x2B9A48, 0x540011C1, 0x1400008E, "skip kill_switch UI"),
@@ -89,6 +90,19 @@ YARD_CODE = [
     0x17F9DFA3,  # b 0x3e5aec (Apartment: Vinewood Hills)
     0x17F9DE94,  # b 0x3e56b4 (Garden: Forum Drive)
 ]
+# Right after it: Release without destroy (0x2085a0 with "hit zero" always false).
+KEEP_RELEASE_OFFSET = YARD_CODE_OFFSET + 4 * len(YARD_CODE)
+KEEP_RELEASE = [
+    0xF9400408,  # ldr x8, [x0, #8]
+    0xD1000508,  # sub x8, x8, #1
+    0xF9000408,  # str x8, [x0, #8]
+    0x2A1F03E0,  # mov w0, wzr
+    0xD65F03C0,  # ret
+]
+# R_AARCH64_RELATIVE for hal::PasswordInput's vtable (0x570bc8) slot 3 (Release, 0x2085a0).
+PASSWORD_RELEASE_RELA = 0x32AF0
+PASSWORD_RELEASE_SLOT = 0x570BC8 + 0x18
+RELEASE = 0x2085A0
 CODE_SEGMENT_PHDR = 1           # PT_LOAD r-x, file and memory size 0x56dc04 in 1.11
 CODE_SEGMENT_SIZE = 0x56DC04
 CODE_SEGMENT_NEXT = 0x56DF28    # file offset of the next segment
@@ -153,7 +167,7 @@ def patch(path):
             data[off:off + size] = new_slot
             print("patched image name %s -> %s at %#x" % (orig.decode(), new.decode(), off))
             changed += 1
-    code = b"".join(struct.pack("<I", w) for w in YARD_CODE)
+    code = b"".join(struct.pack("<I", w) for w in YARD_CODE + KEEP_RELEASE)
     end = YARD_CODE_OFFSET + len(code)
     ph = struct.unpack_from("<Q", data, 0x20)[0] + CODE_SEGMENT_PHDR * struct.unpack_from("<H", data, 0x36)[0]
     seg_type, seg_flags, seg_off, seg_va = struct.unpack_from("<IIQQ", data, ph)
@@ -169,6 +183,15 @@ def patch(path):
         data[YARD_CODE_OFFSET:end] = code
         struct.pack_into("<QQ", data, ph + 0x20, end, end)
         print("patched Chop's yard code at %#x" % YARD_CODE_OFFSET)
+        changed += 1
+    r_off, r_info, r_add = struct.unpack_from("<QQq", data, PASSWORD_RELEASE_RELA)
+    if r_off != PASSWORD_RELEASE_SLOT or r_info != 0x403 or r_add not in (RELEASE, KEEP_RELEASE_OFFSET):
+        sys.exit("unexpected relocation at %#x (different app version?)" % PASSWORD_RELEASE_RELA)
+    if r_add == KEEP_RELEASE_OFFSET:
+        print("already patched PasswordInput Release")
+    else:
+        struct.pack_into("<q", data, PASSWORD_RELEASE_RELA + 16, KEEP_RELEASE_OFFSET)
+        print("patched PasswordInput Release -> %#x" % KEEP_RELEASE_OFFSET)
         changed += 1
     if changed:
         with open(path, "wb") as f:
