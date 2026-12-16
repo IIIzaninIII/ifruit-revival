@@ -109,6 +109,15 @@ PATCHES = [
      '    <style name="RevivalFullscreen" parent="@android:style/Theme.NoTitleBar.Fullscreen">\n'
      '        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>\n'
      '    </style>\n</resources>'),
+    # 8. Fixed-width labels: narrow the letters of a one-line text that is a little too wide
+    #    (LabelFit.smali), and redraw the label's cached bitmap when that changes.
+    ("smali/com/rockstargames/hal/andLabel$andLabelImpl.smali",
+     '.method protected onDraw(Landroid/graphics/Canvas;)V\n    .locals 12\n\n',
+     '.method protected onDraw(Landroid/graphics/Canvas;)V\n    .locals 12\n\n'
+     '    invoke-static {p0}, Lcom/ifruitrevival/LabelFit;->fit(Landroid/widget/TextView;)Z\n\n'
+     '    move-result v0\n\n    if-eqz v0, :revival_fit_done\n\n    const/4 v0, 0x1\n\n'
+     '    iput-boolean v0, p0, Lcom/rockstargames/hal/andLabel$andLabelImpl;->dirtyFlag:Z\n\n'
+     '    :revival_fit_done\n'),
 ]
 
 
@@ -152,8 +161,9 @@ def apply_patches():
         print("patched " + rel)
     dst = os.path.join(WORK, "smali", "com", "ifruitrevival")
     os.makedirs(dst, exist_ok=True)
-    shutil.copy(os.path.join(ROOT, "apk", "smali", "com", "ifruitrevival", "Redirect.smali"), dst)
-    print("added smali/com/ifruitrevival/Redirect.smali")
+    for name in ("Redirect.smali", "LabelFit.smali"):
+        shutil.copy(os.path.join(ROOT, "apk", "smali", "com", "ifruitrevival", name), dst)
+        print("added smali/com/ifruitrevival/" + name)
 
     # Native: soften Release→destroy (Scudo double-free on login text fields).
     so = os.path.join(WORK, "lib", "arm64-v8a", "libifruit.so")

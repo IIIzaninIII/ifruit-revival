@@ -17,6 +17,12 @@
    (Facebook sharing no longer works) is turned into that key, and its text slot gets our own
    "%d/%d placas". The original text is only checked by its SHA-1.
 
+5) Missing images: signed in as a PC player, the app asks for "*_PC" versions of the tab icons,
+   header, stat bars and order button, and for ADDPLATE_BUTTON, BIN_BUTTON and NODELETE_BUTTON on
+   the Plates tab. The OBB we have holds none of them, so those spots were empty or wrong. PC now
+   takes the default ("*_DEF") images, like a player with no console, and the plate buttons use
+   images the OBB has: the grey plus, the cross and the lock.
+
 Usage: python apk/patch_libifruit.py <path-to-libifruit.so>
 """
 from __future__ import print_function
@@ -40,6 +46,21 @@ PATCHES = [
     # → adrp x1, 0x4bf000 / add x1, #0x64b ("PlateCounterAndMaximumKey")
     (0x159E44, 0xB0001B21, 0xD0001B21, "pt plate counter key (page)"),
     (0x159E48, 0x9130AC21, 0x91192C21, "pt plate counter key (offset)"),
+    # Image for platform 3 (PC): b.ne default → b default, in both image pickers, so PC is not
+    # sent to the "*_PC" names (0x28e6a8 and 0x28e5dc) the OBB does not have.
+    (0x245058, 0x54000101, 0x14000008, "PC images use defaults"),
+    (0x24BF54, 0x54000181, 0x1400000C, "PC header uses default"),
+    # ADDPLATE_BUTTON / BIN_BUTTON lookups → the freed "*_PC" name slots, renamed below.
+    (0x283B84, 0x910D2021, 0x9119EC21, "add plate button image"),
+    (0x283BD4, 0x910D6021, 0x91199421, "delete plate button image"),
+]
+
+# Image names: (offset, original name, new name). Each slot keeps its size; the new name must fit.
+# The two "*_PC" slots are unused once PC takes the default images.
+NAMES = [
+    (0x4BF303, b"NODELETE_BUTTON", b"PLATES_LOCK"),
+    (0x4BF665, b"ALWAYS_USED_HEADER_PC", b"ALWAYS_USED_NO_ICON"),
+    (0x4BF67B, b"ALWAYS_USED_STAT_BAR_FILL_PC", b"PLATES_ADD_COLOUR_ICON"),
 ]
 
 # The text slot that entry points to (28 bytes, only used there).
@@ -82,6 +103,18 @@ def patch(path):
         data[PT_COUNTER_OFFSET:PT_COUNTER_OFFSET + PT_COUNTER_SIZE] = new_slot
         print("patched pt plate counter text at %#x" % PT_COUNTER_OFFSET)
         changed += 1
+    for off, orig, new in NAMES:
+        size = len(orig) + 1
+        slot = bytes(data[off:off + size])
+        new_slot = new.ljust(size, b"\0")
+        if slot == new_slot:
+            print("already patched image name %s at %#x" % (new.decode(), off))
+        elif slot != orig + b"\0":
+            sys.exit("unexpected name at %#x (different app version?)" % off)
+        else:
+            data[off:off + size] = new_slot
+            print("patched image name %s -> %s at %#x" % (orig.decode(), new.decode(), off))
+            changed += 1
     if changed:
         with open(path, "wb") as f:
             f.write(data)
