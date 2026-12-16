@@ -76,7 +76,7 @@ Check(cfg.StartsWith("200 ") && cdnCalls==cfgCalls, "ros: own appconfig served w
 var plainCfg=RosEmulator.AppConfigXml(); var encCfg=RosEmulator.EncryptCloudFile(System.Text.Encoding.UTF8.GetBytes(plainCfg));
 Check(System.Text.Encoding.UTF8.GetString(RosEmulator.DecryptCloudFile(encCfg))==plainCfg && System.Text.Encoding.UTF8.GetString(encCfg,0,16)!=plainCfg.Substring(0,16), "ros: cloud file encryption round-trips");
 Check(plainCfg.Contains("<kill_switch>0</kill_switch>") && plainCfg.Contains("ChopTheDogKey"), "ros: own appconfig has Chop and no kill switch");
-Check(BitConverter.ToString(RosEmulator.CloudKey).Replace("-","").ToLowerInvariant()=="c67552a0e564ef356baea6d304729c2993c4ec4328997fc6679e65399100e234", "ros: cloud key matches apk/patch_libifruit.py");
+Check(BitConverter.ToString(RosEmulator.CloudKey).Replace("-","").ToLowerInvariant()=="c67552a0e564ef356baea6d304729c2993c4ec4328997fc6679e65399100e234", "ros: cloud key matches launcher/NativePatches.cs");
 { var loc = HttpBytes("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/Titles/gta5ifruit/pcros/localisation/v3_pt.json");
   Check(loc != null && System.Text.Encoding.UTF8.GetString(RosEmulator.DecryptCloudFile(loc)) == "{}", "ros: own empty localisation, encrypted with our key"); }
 var ctry=Http("GET","http://127.0.0.1:18765/prod.cloud.rockstargames.com/global/sc/countries/en.xml");

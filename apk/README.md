@@ -3,7 +3,8 @@
 Option A from [docs/apk-analysis.md](../docs/apk-analysis.md): iFruit 1.11.44.3 (arm64) with the main
 OBB from 1.10.40.4, redirected to the iFruit Revival server on the PC.
 
-Nothing from the APK/OBB is committed. `build.py` patches the user's own copy in `binaries/`.
+Nothing from the APK/OBB is committed. The launcher ([`launcher/ApkBuilder.cs`](../launcher/ApkBuilder.cs)) patches the
+user's own copy.
 
 ## What the patch changes
 
@@ -16,7 +17,7 @@ Nothing from the APK/OBB is committed. `build.py` patches the user's own copy in
 | `AndroidManifest.xml`, `res/values*/styles.xml` | `usesCleartextTraffic`, `debuggable`, `allowNativeHeapPointerTagging=false`; main screen may draw beside the camera cut-out |
 | `com/rockstargames/hal/andLabel` | auto-sized labels measure the advance width (`measureText`), not the ink bounds |
 | `com/rockstargames/hal/andLabel$andLabelImpl` | `onDraw` calls `LabelFit.fit` and redraws when it changed the scale |
-| `lib/arm64-v8a/libifruit.so` | see `patch_libifruit.py`: only `hal::PasswordInput` is never destroyed (Android 17 Scudo double free on login); skip Rockstar `kill_switch` sunset dialog; our own cloud config key; Portuguese plate counter text; PC players use the default images; Chop's yard picked from `chopSafeHouse` (Forum Drive garden at 0, as in 1.10) |
+| `lib/arm64-v8a/libifruit.so` | see [`launcher/NativePatches.cs`](../launcher/NativePatches.cs): only `hal::PasswordInput` is never destroyed (Android 17 Scudo double free on login); skip Rockstar `kill_switch` sunset dialog; our own cloud config key; Portuguese plate counter text; PC players use the default images; Chop's yard picked from `chopSafeHouse` (Forum Drive garden at 0, as in 1.10) |
 | new `com/ifruitrevival/Redirect` ([smali](smali/com/ifruitrevival/Redirect.smali)) | reads `server.txt`, rewrites `http(s)://X.rockstargames.com/...` → `<server>/X.rockstargames.com/...` |
 | new `com/ifruitrevival/LabelFit` ([smali](smali/com/ifruitrevival/LabelFit.smali)) | narrows the letters of a one-line label that is up to 40% too wide for its fixed width |
 
@@ -24,67 +25,45 @@ An earlier build made every native object's Release never destroy it. That stopp
 but left the old yard's objects alive after each minigame (Chop walked off, poop, ball, food and water
 stopped working); only the password field is exempt now.
 
-The app is re-signed with a local key (`binaries/ifruit-revival.keystore`, created on the first build;
+The app is re-signed with a local key (`ifruit-revival.keystore` next to the launcher, created on the first build;
 keep it, or later builds cannot be installed over the first one).
 
-## Build
+## Build and install
 
-Needs Java, `~/tools/apktool.jar` (3.0.3) and `~/tools/uber-apk-signer.jar` (1.3.0); override the
-paths with `APKTOOL_JAR` / `UBER_SIGNER_JAR`.
+Use the launcher (see the main README), or from a console:
 
 ```powershell
-python apk/build.py
+iFruitRevival.exe --build <apk> <main.98 obb> <patch.143 obb>
+iFruitRevival.exe --install
 ```
 
-Output in `binaries/out/`: `ifruit-revival.apk`, `main.145…obb`, `patch.145…obb`.
+Output in `output\` next to the launcher: `ifruit-revival.apk`, `main.145…obb`, `patch.145…obb`.
 
-It also writes `ifruit-platform-key.txt`, read from your copy of the APK, to `binaries/out/` and next to
-`IFruitRevival.exe` (when `external/bin/Release/net48` exists). The app encrypts game-service request
-bodies (LS Customs plates) with this key: RC4 with a per-request key, see `DecryptBody` in
-`shared/RosEmulator.cs`. Without the file the plates still work in the app, but the PC cannot read or
-keep them. The key is Rockstar's, so it is never committed. To write only the key:
-`python apk/build.py --key-only`.
+It also writes `ifruit-platform-key.txt`, read from your copy of the APK, next to the launcher. The app
+encrypts game-service request bodies (LS Customs plates) with this key: RC4 with a per-request key, see
+`DecryptBody` in `shared/RosEmulator.cs`. Without the file the plates still work in the app, but the
+PC cannot read or keep them. The key is Rockstar's, so it is never committed. To write only the key:
+`iFruitRevival.exe --key-only <apk>`.
 
-## Install on the phone
-
-USB debugging on, phone connected (`adb devices` lists it). If more than one device is listed, set
-`$env:ANDROID_SERIAL = "…"`.
-
-**Always uninstall first** when the signing key or package data may differ (`adb install -r` fails on
-signature mismatch and leaves a half-updated debug build):
+What `--install` does by hand (USB debugging on; `run-as` works because the build sets
+`android:debuggable="true"`):
 
 ```powershell
-adb uninstall com.rockstargames.ifruit
-adb install binaries/out/ifruit-revival.apk
-```
-
-### OBB (Android 11+)
-
-The OBB directory must be owned by the app. Creating it with plain `adb shell mkdir` / `adb push`
-as `shell` makes the files unreadable; the app then deletes or ignores them.
-
-```powershell
+adb install -r output/ifruit-revival.apk
 adb shell "run-as com.rockstargames.ifruit mkdir -p /sdcard/Android/obb/com.rockstargames.ifruit"
-adb push binaries/out/main.145.com.rockstargames.ifruit.obb binaries/out/patch.145.com.rockstargames.ifruit.obb /sdcard/Android/obb/com.rockstargames.ifruit/
+adb push output/main.145.com.rockstargames.ifruit.obb output/patch.145.com.rockstargames.ifruit.obb /sdcard/Android/obb/com.rockstargames.ifruit/
 adb shell "run-as com.rockstargames.ifruit sh -c 'chmod 666 /sdcard/Android/obb/com.rockstargames.ifruit/*'"
-```
-
-On Android 17 the `chmod` may print "Operation not permitted"; the pushed files are already readable
-(`-rw-rw-rw-`), so it can be ignored.
-
-(`run-as` works because the build sets `android:debuggable="true"`.)
-
-### Point the app at the PC
-
-The external program prints the listen address at start-up (example `http://192.168.15.100:8765`):
-
-```powershell
 adb shell "run-as com.rockstargames.ifruit sh -c 'mkdir -p /sdcard/Android/data/com.rockstargames.ifruit/files && echo http://192.168.15.100:8765 > /sdcard/Android/data/com.rockstargames.ifruit/files/server.txt'"
 ```
 
+On Android 11+ the OBB folder must be created by the app itself (`run-as`): created as `shell`, the
+files are unreadable and the app deletes or ignores them. On Android 17 the `chmod` may print
+"Operation not permitted"; the pushed files are already readable, so it can be ignored. When the
+phone has a copy signed with another key, `adb install -r` fails: uninstall it first.
+
 ## Use
 
-1. Start `IFruitRevival.exe` on the PC (port 8765; allow it through the Windows firewall on private
+1. Start the launcher on the PC (port 8765; allow it through the Windows firewall on private
    networks).
 2. Open iFruit, log in to "Social Club" with any e-mail and any password (there is a single
    local account). On the first login, open both texts on the "online policies" screen, then tap the

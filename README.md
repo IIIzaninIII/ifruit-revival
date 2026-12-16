@@ -22,83 +22,54 @@ The PC program finds the game's data by a signature instead of fixed addresses, 
 (Legacy, earlier Enhanced) should work too, but only the build above is tested. A few extras (the
 "Chop was killed" notice) are only read on 1.0.1158.16.
 
-Tools to build everything (versions used):
+## Installation
 
-| Tool | Version | Used for |
-|---|---|---|
-| .NET SDK | 8.0 | building `IFruitRevival.exe` (targets .NET Framework 4.8, x64) |
-| Python | 3.13 | `apk/build.py` |
-| Java (JDK) | 11 | apktool, signer, keytool |
-| apktool | 3.0.3, at `~/tools/apktool.jar` | unpacking and rebuilding the APK |
-| uber-apk-signer | 1.3.0, at `~/tools/uber-apk-signer.jar` | zipalign and signing |
-| adb (Android platform-tools) | 37.0.4 | installing on the phone |
-
-## Installation, step by step
+Download `iFruitRevival-<version>.zip` from the
+[Releases](https://github.com/IIIzaninIII/ifruit-revival/releases) page, unzip it somewhere you can
+write to (not Program Files) and run `iFruitRevival.exe`. The server and the link to the game start as
+soon as the window opens; keep it open while you play, and allow it through the Windows firewall on
+private networks.
 
 ### 1. Get the files
 
-Put these in `binaries/` (not tracked by Git):
-- `ifruit-1-11-44-3-google.apk` (the SHA-256 above is checked by the build);
+Your own copies of:
+- iFruit 1.11.44.3 APK (the SHA-256 above is checked);
 - `main.98.com.rockstargames.ifruit.obb` and `patch.143.com.rockstargames.ifruit.obb` from 1.10.40.4
-  (sizes are checked by the build).
+  (checked by size and SHA-256).
 
-### 2. Build the PC program
+### 2. Build the app
 
-```powershell
-dotnet build -c Release external/IFruitRevival.csproj
-```
+Tab "1. Build the app": pick the three files and press **Build APK**. The first time, the launcher
+offers to download what it needs into its `tools` folder: Java 17 (Eclipse Temurin), Apktool 3.0.3 and
+uber-apk-signer 1.3.0 (both checked against their published SHA-256). Java, if already installed
+(`JAVA_HOME` or `PATH`), is used instead.
 
-The program ends up in `external/bin/Release/net48/IFruitRevival.exe`.
+Output in `output\` next to the launcher: `ifruit-revival.apk`, `main.145.com.rockstargames.ifruit.obb`
+and `patch.145.com.rockstargames.ifruit.obb`. The first build creates the signing key
+`ifruit-revival.keystore` next to the launcher: keep it, or later builds cannot be installed over the
+first one. The build also writes `ifruit-platform-key.txt` (read from your APK); the server needs it
+to read LS Customs plate requests.
 
-### 3. Build the patched APK
+### 3. Install on the phone
 
-```powershell
-python apk/build.py
-```
+Turn on USB debugging (or wireless debugging on Android 11+: pair once with the code the phone shows,
+then connect). Tab "2. Install on the phone": pick the phone and press **Install on phone**. The first
+time, the launcher offers to download adb (Android platform-tools). It installs the APK, copies the OBB
+files into the app's own OBB folder and writes `server.txt` with this PC's address, so the app talks to
+the launcher. If the phone has a copy signed with another key (the original app, or a build from
+another PC), it asks before removing it.
 
-Output in `binaries/out/`: `ifruit-revival.apk`, `main.145.com.rockstargames.ifruit.obb` and
-`patch.145.com.rockstargames.ifruit.obb`. The first build creates the signing key
-`binaries/ifruit-revival.keystore`: keep it, or later builds cannot be installed over the first one.
-The build also copies `ifruit-platform-key.txt` (read from your APK) next to `IFruitRevival.exe`;
-the PC needs it to read LS Customs plate requests, so build the PC program first.
-
-### 4. Install on the phone
-
-Turn on USB debugging, connect the phone and check that `adb devices` lists it.
-
-```powershell
-adb uninstall com.rockstargames.ifruit
-adb install binaries/out/ifruit-revival.apk
-adb shell "run-as com.rockstargames.ifruit mkdir -p /sdcard/Android/obb/com.rockstargames.ifruit"
-adb push binaries/out/main.145.com.rockstargames.ifruit.obb binaries/out/patch.145.com.rockstargames.ifruit.obb /sdcard/Android/obb/com.rockstargames.ifruit/
-adb shell "run-as com.rockstargames.ifruit sh -c 'chmod 666 /sdcard/Android/obb/com.rockstargames.ifruit/*'"
-```
-
-The OBB folder must be created through `run-as` as shown (Android 11+), or the app cannot read the
-files. On Android 17 the `chmod` may print "Operation not permitted"; that can be ignored. Uninstall
-only on the first install or when the signing key changed; to update, `adb install -r` is enough and
-keeps the app's data.
-
-### 5. Point the app at the PC
-
-Start `IFruitRevival.exe`; it prints its address (example `http://192.168.15.100:8765`). Allow it
-through the Windows firewall on private networks. Then tell the app that address:
-
-```powershell
-adb shell "run-as com.rockstargames.ifruit sh -c 'mkdir -p /sdcard/Android/data/com.rockstargames.ifruit/files && echo http://192.168.15.100:8765 > /sdcard/Android/data/com.rockstargames.ifruit/files/server.txt'"
-```
-
-### 6. First login
+### 4. First login
 
 Open iFruit and sign in to "Social Club" with any e-mail and any password (there is a single local
 account). On the "online policies" screen open both texts, then tap the agree button (closing it with
 X cancels the login), and pick "Social Club (PC)".
 
-### 7. Play
+### 5. Play
 
 1. Start GTA V (BattlEye off) and load a story mode save.
-2. Run `IFruitRevival.exe`. Finding the game's data takes a minute or two after the game loads; the
-   console then shows "connected".
+2. Keep `iFruitRevival.exe` open. Finding the game's data takes a minute or two after the game loads;
+   the window then shows "GTA V: connected".
 3. Use the app on the phone. The web viewer at the program's address shows Chop's values and what the
    PC reads from the game.
 4. Save the game afterwards so the changes persist.
@@ -106,9 +77,25 @@ X cancels the login), and pick "Social Club (PC)".
 There is no PIN or password: anyone on your home network can open the viewer and the server, so only
 run it on a network you trust.
 
-Console commands: `max` | `h <0-100>` | `t <0-4>` | `c <n>` | `status` | `scan` |
-`reset` (restore original values and pause) | `reset default` | `resume` | `cars` | `exit`.
-`IFruitRevival.exe --offline` ignores Rockstar's servers completely; `--read-only` never writes Chop.
+## Building from source
+
+| Tool | Version | Used for |
+|---|---|---|
+| .NET SDK | 8.0 | building the launcher and the console program (both target .NET Framework 4.8, x64) |
+
+```powershell
+dotnet build -c Release launcher/IFruitRevival.Launcher.csproj   # the launcher
+powershell -File launcher/package.ps1                            # the release zip, in dist/
+```
+
+The launcher also builds and installs from the command line:
+`iFruitRevival.exe --build <apk> <main obb> <patch obb>`, `--install [adb serial]`,
+`--key-only <apk>`.
+
+`external/` is the same server and game link as a console program (`IFruitRevival.exe`), with commands
+`max` | `h <0-100>` | `t <0-4>` | `c <n>` | `status` | `scan` | `reset` (restore original values and
+pause) | `reset default` | `resume` | `cars` | `exit`. `--offline` ignores Rockstar's servers
+completely; `--read-only` never writes Chop. Each program keeps its data next to its own exe.
 
 ## What works
 
@@ -133,7 +120,7 @@ Tested on the setup above in December 2026.
 Known gaps:
 - The GTA LCS and GTA CTW icons are a generic beach image: they are not in the 1.10 OBB.
 - The real `patch.145` OBB is lost; whatever it added (probably cosmetic) is missing.
-- Changes in the game reach the app only while `IFruitRevival.exe` runs.
+- Changes in the game reach the app only while the launcher runs.
 
 ## What differs from the original app
 
@@ -158,15 +145,17 @@ The game itself is not modified on disk: the PC program only reads and writes it
 
 ## Repository
 
-- `external/`: the PC program (`IFruitRevival.exe`): Social Club emulator for the app, web viewer, and
-  the bridge that writes into the game's memory (no ScriptHookV needed).
-- `apk/`: builds the patched iFruit APK (see `apk/README.md`).
+- `launcher/`: the launcher (`iFruitRevival.exe`): starts the server and the game link, builds the
+  patched APK (`ApkBuilder.cs`, `NativePatches.cs`) and installs it with adb.
+- `external/`: the game link (`GameLink.cs`, `MemoryBridge.cs`: no ScriptHookV needed) and the
+  console version of the PC program.
+- `apk/`: our own Java classes for the patched APK, and what the patch changes (`apk/README.md`).
 - `shared/`: Chop rules, the local HTTP server (port 8765), the Social Club emulator, LS Customs data.
 - `web/`: the viewer, with an opt-in manual edit mode.
 - `mod/`: the same bridge as a ScriptHookVDotNet mod (F7 menu), for when ScriptHookV supports your build.
 - `tests/`: logic and server tests (`dotnet run --project tests/Tests.csproj`).
 - `docs/`: analysis of the original APK.
-- `binaries/`: original APK/OBB and build output (not tracked).
+- `binaries/`: your original APK/OBB for development (not tracked).
 
 Full context: `CLAUDE.md`. Data from versions named ChopApp (`ChopApp.state`, `.original`) is picked
 up automatically.

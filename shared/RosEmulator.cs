@@ -1,6 +1,6 @@
 // RosEmulator.cs — fake Rockstar Online Services (ROS) endpoints for the original iFruit app.
 //
-// The patched APK (apk/build.py) rewrites  https://<host>.rockstargames.com/<path>
+// The patched APK (launcher/ApkBuilder.cs) rewrites  https://<host>.rockstargames.com/<path>
 // to                                       http://<pc>:8765/<host>.rockstargames.com/<path>
 // ChopServer hands those requests here. The protocol is inferred from strings in libifruit.so
 // (see docs/apk-analysis.md), so every request and response is written to ros-log.txt to refine it.
@@ -124,7 +124,7 @@ namespace IFruitRevival
         // built into libifruit.so: base64 of [version][32-byte RC4 key][16-byte XOR key][16-byte hash key].
         // Body = 16-byte header + RC4(form) + 20-byte SHA-1. The per-request RC4 key is
         // header XOR (first 16 RC4 keystream bytes of the RC4 key, XOR the XOR key).
-        // The key is Rockstar's, so it is not in this repository: apk/build.py reads it from the user's
+        // The key is Rockstar's, so it is not in this repository: the launcher reads it from the user's
         // own APK into ifruit-platform-key.txt next to the program. Without it those bodies stay unreadable.
         private byte[] _bodyMask;
 
@@ -342,7 +342,7 @@ namespace IFruitRevival
 
             string disk = Path.Combine(_dir, "ros-static", rel.Replace('/', Path.DirectorySeparatorChar));
             byte[] data;
-            // The patched app decrypts title files with our key (apk/patch_libifruit.py), so Rockstar's
+            // The patched app decrypts title files with our key (launcher/NativePatches.cs), so Rockstar's
             // encrypted ones are useless to it: the config is always ours, and so is the localisation
             // override, an empty one (the app keeps its built-in texts, but a fresh install refuses to
             // log in when the file is missing: "Failed to get cloud data").
@@ -381,7 +381,7 @@ namespace IFruitRevival
             rel.Replace('\\', '/').IndexOf("/localisation/", StringComparison.OrdinalIgnoreCase) >= 0;
 
         /// <summary>Key the patched app uses for cloud title files: SHA-256 of a fixed text, our own
-        /// (apk/patch_libifruit.py puts the same key into libifruit.so).</summary>
+        /// (launcher/NativePatches.cs puts the same key into libifruit.so).</summary>
         public static readonly byte[] CloudKey =
             System.Security.Cryptography.SHA256.Create().ComputeHash(Encoding.ASCII.GetBytes("iFruit Revival cloud key v1"));
 

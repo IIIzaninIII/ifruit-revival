@@ -11,7 +11,8 @@ Zanin usually chats in Brazilian Portuguese, so reply in Portuguese unless asked
 | Tamagotchi logic + local HTTP server | `shared/` | Done, tested (`tests/`) |
 | Web viewer with opt-in manual edit | `web/index.html` | Done, embedded in both binaries |
 | ScriptHookVDotNet mod (F7 menu) | `mod/` | Builds; **blocked**: no ScriptHookV for Zanin's game build |
-| PC program `IFruitRevival.exe` (writes to process memory) | `external/` | **Working** on Zanin's PC ("connected") |
+| PC program `IFruitRevival.exe` (writes to process memory) | `external/` (console; `GameLink.cs` is the shared core) | **Working** on Zanin's PC ("connected") |
+| Launcher `iFruitRevival.exe` (window: server + game link, APK build, adb install) | `launcher/` | Builds a byte-identical APK to the old Python build; installs over adb |
 | Original iFruit APK talking to the local server | `apk/` + `shared/RosEmulator.cs` | Login, Chop and save sync work on the phone |
 
 Zanin's setup: Windows, GTA V **Enhanced 1.0.1158.16** (Steam,
@@ -37,7 +38,7 @@ No notification is shown on sync, even in the original game.
 The game → app dog file `GTA5/dog/gamesc.json` is built by `RosEmulator.GameDogJson`. `chopSafeHouse` is
 bit 0 of save f_7236[6] (func_205(6); array size 10, read by `MemoryBridge.ChopSafeHouse`): 1 = Chop at
 Franklin's Vinewood Hills house. App 1.11 always built the Vinewood Hills scene (only the ambience
-followed the value); `apk/patch_libifruit.py` restores 1.10's choice (Forum Drive garden at 0). `chopKilled`: while Global_33961 (set by
+followed the value); `launcher/NativePatches.cs` restores 1.10's choice (Forum Drive garden at 0). `chopKilled`: while Global_33961 (set by
 chop.c when the player kills Chop) is on, the game sends a new random int; libifruit, on a value different
 from the stored one, sets happiness 0 and `ChopTutorialDead` = 1. That global is outside the save; on
 Enhanced 1.0.1158.16 it is Global_33978 (+17, verified by killing Chop in game: 1 from the kill until
@@ -97,7 +98,8 @@ The only other Presence message the app knows is `ros.presence.kicked` (signs th
 
 In `binaries/` (not in Git): `ifruit-1-11-44-3-google.apk`, the last release (Dec 2019), plus
 `iFruit_1.10.40.4.apk` and its OBBs `main.98` (same size as the `main.145` that 1.11 wants) and the
-192-byte placeholder `patch.143`. `python apk/build.py` builds the patched APK into `binaries/out/`.
+192-byte placeholder `patch.143`. The launcher (`launcher/`, `iFruitRevival.exe`) builds the patched APK from them
+(window, or `iFruitRevival.exe --build <apk> <main obb> <patch obb>` into `output/` next to the exe).
 - SHA-256 `14a114acb81b11c33c737ac13f6e327223a39d4ac394120cdce78c06bae345a0`
 - Rockstar v1 signature (CN=Rockstar Games, OU=Publisher) **valid**, all 630 files intact.
 - `com.rockstargames.ifruit`, versionCode 151, minSdk 18, **targetSdk 28**.
@@ -127,5 +129,7 @@ In `binaries/` (not in Git): `ifruit-1-11-44-3-google.apk`, the last release (De
 ## Conventions
 - Code, comments, UI text and docs in English.
 - Never commit the APK/OBB or anything extracted from them.
-- Build: `dotnet build -c Release external/IFruitRevival.csproj` (net48, x64); tests: `dotnet run --project tests/Tests.csproj`.
+- Build: `dotnet build -c Release launcher/IFruitRevival.Launcher.csproj` (the launcher, net48 x64) or
+  `external/IFruitRevival.csproj` (console version); tests: `dotnet run --project tests/Tests.csproj`.
+- Releases: `launcher/package.ps1` builds `iFruitRevival-<version>.zip`; it holds only our own code.
 - Story mode only; nothing that touches GTA Online.
