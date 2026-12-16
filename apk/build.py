@@ -87,6 +87,28 @@ PATCHES = [
      '<application android:allowBackup="true"',
      '<application android:usesCleartextTraffic="true" android:debuggable="true" '
      'android:allowNativeHeapPointerTagging="false" android:allowBackup="true"'),
+    # 6. Auto-sized labels measured their width from the glyph ink bounds (getTextBounds), which on
+    #    current Android is narrower than the advance width the TextView draws: the last letter was
+    #    cut ("PESO" showed as "PESC"). Measure the advance width instead, plus a small margin.
+    ("smali/com/rockstargames/hal/andLabel.smali",
+     "    invoke-virtual {v4}, Landroid/graphics/Rect;->width()I\n\n    move-result v5\n\n    add-int/lit8 v5, v5, 0x2\n",
+     "    invoke-virtual {v2, v5}, Landroid/graphics/Paint;->measureText(Ljava/lang/String;)F\n\n"
+     "    move-result v5\n\n    float-to-int v5, v5\n\n    add-int/lit8 v5, v5, 0x4\n"),
+    # 7. Let the main screen use the area beside the camera cut-out (Android 9+). Without it the
+    #    landscape Chop game gets a black bar on one side and its top row is cut.
+    ("AndroidManifest.xml",
+     'android:name="com.rockstargames.ifruit.MainActivity" android:resizeableActivity="false" '
+     'android:screenOrientation="sensorPortrait" android:theme="@android:style/Theme.NoTitleBar.Fullscreen"',
+     'android:name="com.rockstargames.ifruit.MainActivity" android:resizeableActivity="false" '
+     'android:screenOrientation="sensorPortrait" android:theme="@style/RevivalFullscreen"'),
+    ("res/values/styles.xml",
+     "</resources>",
+     '    <style name="RevivalFullscreen" parent="@android:style/Theme.NoTitleBar.Fullscreen" />\n</resources>'),
+    ("res/values-v28/styles.xml",
+     "</resources>",
+     '    <style name="RevivalFullscreen" parent="@android:style/Theme.NoTitleBar.Fullscreen">\n'
+     '        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>\n'
+     '    </style>\n</resources>'),
 ]
 
 
