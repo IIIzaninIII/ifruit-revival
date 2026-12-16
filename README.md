@@ -170,3 +170,9 @@ The game itself is not modified on disk: the PC program only reads and writes it
 
 Full context: `CLAUDE.md`. Data from versions named ChopApp (`ChopApp.state`, `.original`) is picked
 up automatically.
+
+## License
+
+The code in this repository is under the [MIT License](LICENSE). It covers only this project's own
+code and documents: GTA V, the iFruit app, its OBB files and every name, image and text in them
+belong to Rockstar Games / Take-Two Interactive and are not included here.
