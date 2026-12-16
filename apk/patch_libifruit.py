@@ -12,6 +12,11 @@
    server can write its own config and the app keeps working if Rockstar's CDN goes away. The
    original key is only checked by its SHA-1; it is not in this repository.
 
+4) Portuguese plate counter: the Portuguese text table has no "PlateCounterAndMaximumKey", so the
+   Plates tab showed the key name as its title. The Portuguese entry for "FacebookUploadFailedKey"
+   (Facebook sharing no longer works) is turned into that key, and its text slot gets our own
+   "%d/%d placas". The original text is only checked by its SHA-1.
+
 Usage: python apk/patch_libifruit.py <path-to-libifruit.so>
 """
 from __future__ import print_function
@@ -31,7 +36,17 @@ PATCHES = [
     # kill_switch: b.ne 0x2b9c80 → b 0x2b9c80 (always skip sunset UI)
     # at 0x2b9a48, imm = (0x2b9c80 - 0x2b9a48) / 4 = 0x8e
     (0x2B9A48, 0x540011C1, 0x1400008E, "skip kill_switch UI"),
+    # Portuguese table entry key: adrp x1, 0x4be000 / add x1, #0xc2b ("FacebookUploadFailedKey")
+    # → adrp x1, 0x4bf000 / add x1, #0x64b ("PlateCounterAndMaximumKey")
+    (0x159E44, 0xB0001B21, 0xD0001B21, "pt plate counter key (page)"),
+    (0x159E48, 0x9130AC21, 0x91192C21, "pt plate counter key (offset)"),
 ]
+
+# The text slot that entry points to (28 bytes, only used there).
+PT_COUNTER_OFFSET = 0x4F8E3D
+PT_COUNTER_SIZE = 28
+PT_COUNTER_SHA1 = "8b98a6910d5f8f74de06699ff19f4b9e030e4722"
+PT_COUNTER_TEXT = b"%d/%d placas"
 
 
 def patch(path):
@@ -56,6 +71,16 @@ def patch(path):
     else:
         data[CLOUD_KEY_OFFSET:CLOUD_KEY_OFFSET + 32] = CLOUD_KEY
         print("patched cloud key at %#x" % CLOUD_KEY_OFFSET)
+        changed += 1
+    slot = bytes(data[PT_COUNTER_OFFSET:PT_COUNTER_OFFSET + PT_COUNTER_SIZE])
+    new_slot = PT_COUNTER_TEXT.ljust(PT_COUNTER_SIZE, b"\0")
+    if slot == new_slot:
+        print("already patched pt plate counter text at %#x" % PT_COUNTER_OFFSET)
+    elif hashlib.sha1(slot).hexdigest() != PT_COUNTER_SHA1:
+        sys.exit("unexpected text at %#x (different app version?)" % PT_COUNTER_OFFSET)
+    else:
+        data[PT_COUNTER_OFFSET:PT_COUNTER_OFFSET + PT_COUNTER_SIZE] = new_slot
+        print("patched pt plate counter text at %#x" % PT_COUNTER_OFFSET)
         changed += 1
     if changed:
         with open(path, "wb") as f:
