@@ -414,7 +414,9 @@ namespace IFruitRevival
             var sb = new StringBuilder();
             sb.Append("<appconfig>\n")
               .Append("<ifruit_version>0.0.10.0</ifruit_version>\n")
-              .Append("<save_data_delay>120</save_data_delay>\n")
+              // Seconds between a change and the app uploading its save (Rockstar used 120). The PC is
+              // on the same network, so a short delay keeps the game and the web page current.
+              .Append("<save_data_delay>10</save_data_delay>\n")
               .Append("<sign_in_delay>30</sign_in_delay>\n")
               .Append("<manual_app_enabled>1</manual_app_enabled>\n")
               .Append("<snapmatic_app_enabled>1</snapmatic_app_enabled>\n")
@@ -586,10 +588,18 @@ namespace IFruitRevival
                 string upload = Encoding.UTF8.GetString(content);
                 lock (_lock)
                 {
+                    // Until the app has restarted and read a manual edit back, its uploads still carry
+                    // the old values: keep the edited ones.
+                    if (_pendingEdit != null && IsAppSave(upload))
+                    {
+                        upload = SetKeys(upload, _pendingEdit);
+                        content = Encoding.UTF8.GetBytes(upload);
+                    }
                     File.WriteAllBytes(file, content);
-                    // The app keeps no usable local save: at start-up it restores everything from
-                    // GTA5/ifruit/savedata.json. Its dog upload is a dump of that same save, newer
-                    // than the copy it put under ifruit/, so keep the restore point current.
+                    // At start-up the app restores from GTA5/ifruit/savedata.json when that file is
+                    // newer than its local save (a fresh install has none). Its dog upload is a dump
+                    // of that same save, newer than the copy it put under ifruit/, so keep the
+                    // restore point current.
                     if (isDog && !IsGameDogFile(rel) && IsAppSave(upload))
                     {
                         string saveRel = rel.Substring(0, rel.IndexOf("/dog/", StringComparison.OrdinalIgnoreCase)) + "/ifruit/savedata.json";
@@ -608,7 +618,19 @@ namespace IFruitRevival
 
             if (!File.Exists(file)) return RosResponse.Error("DoesNotExist", null, 404);
             string text;
-            lock (_lock) text = OwnerFix(File.ReadAllText(file, Encoding.UTF8));
+            lock (_lock)
+            {
+                text = OwnerFix(File.ReadAllText(file, Encoding.UTF8));
+                // The restore file read at start-up: a pending manual edit must look newer than the
+                // app's own save, or the app keeps its own.
+                if (_pendingEdit != null && r.Method == "GET" && IsAppSave(text) &&
+                    rel.EndsWith("/ifruit/savedata.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    text = BumpSaveTime(text, File.GetLastWriteTimeUtc(file));
+                    _pendingEdit = null;
+                    _log("manual edit handed to the app");
+                }
+            }
             if (isDog) text = PatchDog(text);
             return new RosResponse { ContentType = "application/json", Body = Encoding.UTF8.GetBytes(text) };
         }
@@ -709,6 +731,67 @@ namespace IFruitRevival
             foreach (var kv in values)
                 json = Regex.Replace(json, "(\"" + kv.Key + "\"\\s*:\\s*\"?)-?[0-9]+(?:\\.[0-9]+)?", "${1}" + kv.Value);
             return json;
+        }
+
+        /// <summary>
+        /// A manual edit from the web page. The app owns Chop's values: it keeps its own save and only
+        /// takes GTA5/ifruit/savedata.json at start-up when that file's saveTime is newer than its own,
+        /// and it uploads its copy after every change, which would undo the edit. So the edited keys (app
+        /// names: happiness, hunger, cleanliness, trainingLevel, collar, credits) are written into the
+        /// stored app files, kept in every upload until the app has restarted and read them back, and the
+        /// restore file is served with a newer saveTime. The app shows them after it is restarted.
+        /// Returns false when there is no app save yet.
+        /// </summary>
+        public bool ApplyManualEdit(IDictionary<string, string> values)
+        {
+            bool any = false;
+            lock (_lock)
+            {
+                if (_pendingEdit == null) _pendingEdit = new Dictionary<string, string>();
+                foreach (var kv in values) _pendingEdit[kv.Key] = kv.Value;
+                if (values.ContainsKey("trainingLevel")) { _pendingEdit["training"] = "0"; _pendingEdit["currentTrainingAmount"] = "0"; }
+                foreach (var f in new DirectoryInfo(Path.Combine(_dir, "cloud")).GetFiles("*.json"))
+                {
+                    bool save = f.Name.EndsWith("_GTA5_ifruit_savedata.json", StringComparison.OrdinalIgnoreCase);
+                    bool dog = f.Name.IndexOf("_GTA5_dog_app", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!save && !dog) continue;
+                    string json = File.ReadAllText(f.FullName, Encoding.UTF8);
+                    if (!IsAppSave(json)) continue;
+                    json = SetKeys(json, _pendingEdit);
+                    File.WriteAllText(f.FullName, json, new UTF8Encoding(false));
+                    if (save) { RememberAppSave(json, _now()); any = true; }
+                }
+            }
+            return any;
+        }
+
+        // Keys of a manual edit the app has not read back yet (see ApplyManualEdit).
+        private Dictionary<string, string> _pendingEdit;
+
+        private static string SetKeys(string json, IDictionary<string, string> values)
+        {
+            foreach (var kv in values)
+                json = Regex.Replace(json, "(\"" + Regex.Escape(kv.Key) + "\"\\s*:\\s*\"?)-?[0-9]+(?:\\.[0-9]+)?", "${1}" + kv.Value);
+            return json;
+        }
+
+        /// <summary>
+        /// The app's saveTime and time_stamp use its own clock (not plain UTC), so "now" on that clock is
+        /// the stored saveTime plus the time since that file was written. The app also saves locally
+        /// between uploads, so saveTime is put a day ahead to be sure it beats the local save; time_stamp
+        /// (Chop's decay starts from it) gets "now". The app stamps its own time again on its next save.
+        /// </summary>
+        private static string BumpSaveTime(string json, DateTime writtenUtc)
+        {
+            var m = Regex.Match(json, "\"saveTime\"\\s*:\\s*\"?([0-9]+)");
+            if (!m.Success) return json;
+            long now = long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) +
+                       Math.Max(0, (long)(DateTime.UtcNow - writtenUtc).TotalSeconds);
+            return SetKeys(json, new Dictionary<string, string>
+            {
+                ["saveTime"] = (now + 86400).ToString(CultureInfo.InvariantCulture),
+                ["time_stamp"] = now.ToString(CultureInfo.InvariantCulture),
+            });
         }
 
         // ---------- tickets ----------

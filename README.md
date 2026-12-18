@@ -71,7 +71,8 @@ X cancels the login), and pick "Social Club (PC)".
 2. Keep `iFruitRevival.exe` open. Finding the game's data takes a minute or two after the game loads;
    the window then shows "GTA V: connected".
 3. Use the app on the phone. The web viewer at the program's address shows Chop's values and what the
-   PC reads from the game.
+   PC reads from the game. Its manual edit reaches the app after iFruit is closed completely and opened
+   again (the app only reads its save at start-up).
 4. Save the game afterwards so the changes persist.
 
 There is no PIN or password: anyone on your home network can open the viewer and the server, so only

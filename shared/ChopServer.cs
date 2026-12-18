@@ -177,6 +177,21 @@ namespace IFruitRevival
                 if (cr.HasValue) s.Credits = Math.Max(0, (int)cr.Value);
             });
             Log?.Invoke("manual edit from the web page: " + string.Join(", ", changed));
+            if (Ros != null)
+            {
+                var s = _sim.Snapshot();
+                var vals = new Dictionary<string, string>();
+                Func<float, string> pct = f => ((int)Math.Round(f)).ToString(ci);
+                if (h.HasValue) vals["happiness"] = pct(s.Happiness);
+                if (hu.HasValue) vals["hunger"] = pct(s.Hunger);
+                if (cl.HasValue) vals["cleanliness"] = pct(s.Cleanliness);
+                if (tl.HasValue) vals["trainingLevel"] = s.TrainingLevel.ToString(ci);
+                if (co.HasValue) vals["collar"] = s.Collar.ToString(ci);
+                if (cr.HasValue) vals["credits"] = s.Credits.ToString(ci);
+                if (!Ros.ApplyManualEdit(vals))
+                    return "Saved: " + string.Join(", ", changed) + ". The app has not synced yet; it gets these values after its first sign-in.";
+                return "Saved: " + string.Join(", ", changed) + ". Close iFruit on the phone completely and open it again to see them.";
+            }
             return "Saved: " + string.Join(", ", changed) + ".";
         }
 
